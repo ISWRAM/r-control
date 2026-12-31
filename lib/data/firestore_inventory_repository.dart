@@ -6,6 +6,7 @@ import '../models/client.dart';
 import '../models/expense.dart';
 import '../models/product.dart';
 import '../models/purchase_order.dart';
+import '../models/raw_material.dart';
 import '../models/sale.dart';
 import '../models/supplier.dart';
 import 'inventory_repository.dart';
@@ -260,6 +261,64 @@ class FirestoreInventoryRepository implements InventoryRepository {
   Future<void> deleteExpense(String expenseId) async {
     final uid = requireUserId();
     await _col(uid, 'expenses').doc(expenseId).delete();
+  }
+
+  // -------------------------------------------------------------
+  // Raw materials & recipes
+  // -------------------------------------------------------------
+  @override
+  Stream<List<RawMaterial>> observeRawMaterials() {
+    final uid = requireUserId();
+    return _col(uid, 'rawMaterials')
+        .snapshots()
+        .map((s) => s.docs.map(RawMaterial.fromSnapshot).toList());
+  }
+
+  @override
+  Future<String> saveRawMaterial(RawMaterial material) async {
+    final uid = requireUserId();
+    final col = _col(uid, 'rawMaterials');
+    final isNew = material.id.isEmpty;
+    final docRef = isNew ? col.doc() : col.doc(material.id);
+    final map = material.toMap()..['userId'] = uid;
+    await _upsert(docRef, map, !isNew);
+    return docRef.id;
+  }
+
+  @override
+  Future<void> deleteRawMaterial(String materialId) async {
+    final uid = requireUserId();
+    await _col(uid, 'rawMaterials').doc(materialId).delete();
+  }
+
+  @override
+  Future<void> purchaseRawMaterial(
+      RawMaterial material, double quantity, double totalCost) async {
+    final uid = requireUserId();
+    await _col(uid, 'rawMaterials').doc(material.id).update({
+      'currentStock': material.currentStock + quantity,
+      'unitCost': quantity > 0 ? totalCost / quantity : material.unitCost,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  @override
+  Future<void> produceBatch(
+      Product product, List<RawMaterial> materials, double units) async {
+    final uid = requireUserId();
+    for (final item in product.recipe) {
+      final m = materials.where((x) => x.id == item.materialId).firstOrNull;
+      if (m == null) continue;
+      final used = item.quantity * units;
+      await _col(uid, 'rawMaterials').doc(m.id).update({
+        'currentStock': (m.currentStock - used).clamp(0.0, double.infinity),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    }
+    await _col(uid, 'products').doc(product.id).update({
+      'currentStock': product.currentStock + units,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
   }
 
   // -------------------------------------------------------------

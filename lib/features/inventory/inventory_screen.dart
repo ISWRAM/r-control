@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/product.dart';
+import '../../models/raw_material.dart';
 import '../../providers/providers.dart';
 import '../../util/app_sheet.dart';
 import '../../util/csv_export.dart';
@@ -101,6 +102,28 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
     final warrantyCtrl = TextEditingController(text: existing?.warrantyText ?? '');
     final suppliers = ref.read(suppliersProvider).value ?? const [];
     String? supplierId = existing?.supplierId.isNotEmpty == true ? existing!.supplierId : null;
+    // Receta: ingredientes de materia prima por unidad de producto.
+    final materials = ref.read(rawMaterialsProvider).value ?? const <RawMaterial>[];
+    final recipeEdits = <({String? materialId, TextEditingController qtyCtrl})>[
+      for (final item in existing?.recipe ?? const <RecipeItem>[])
+        (
+          materialId: item.materialId,
+          qtyCtrl: TextEditingController(
+              text: item.quantity == item.quantity.roundToDouble()
+                  ? item.quantity.toInt().toString()
+                  : item.quantity.toString())
+        ),
+    ];
+
+    double recipeCost() {
+      var total = 0.0;
+      for (final e in recipeEdits) {
+        final m = materials.where((x) => x.id == e.materialId).firstOrNull;
+        total += (m?.unitCost ?? 0) *
+            (double.tryParse(e.qtyCtrl.text) ?? 0);
+      }
+      return total;
+    }
 
     final saved = await showAppSheet<bool>(
       context: context,
@@ -196,6 +219,81 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
                           .toList(),
                       onChanged: (v) => setState(() => supplierId = v),
                     ),
+                  const SizedBox(height: 12),
+                  // --- Receta de materia prima ---
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text('Receta (materia prima por unidad)',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: Theme.of(ctx).colorScheme.primary)),
+                  ),
+                  if (materials.isEmpty)
+                    const Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                          'Registra materia prima en Más → Materia Prima para armar recetas.',
+                          style: TextStyle(fontSize: 11)),
+                    ),
+                  for (var i = 0; i < recipeEdits.length; i++)
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: DropdownButtonFormField<String>(
+                            initialValue: recipeEdits[i].materialId,
+                            isExpanded: true,
+                            decoration:
+                                const InputDecoration(labelText: 'Ingrediente'),
+                            items: materials
+                                .map((m) => DropdownMenuItem(
+                                    value: m.id,
+                                    child: Text('${m.name} (${m.unit})',
+                                        overflow: TextOverflow.ellipsis)))
+                                .toList(),
+                            onChanged: (v) => setState(() =>
+                                recipeEdits[i] = (
+                                  materialId: v,
+                                  qtyCtrl: recipeEdits[i].qtyCtrl
+                                )),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          flex: 2,
+                          child: TextField(
+                            controller: recipeEdits[i].qtyCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration:
+                                const InputDecoration(labelText: 'Cant.'),
+                            onChanged: (_) => setState(() {}),
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.remove_circle_outline,
+                              size: 20),
+                          onPressed: () =>
+                              setState(() => recipeEdits.removeAt(i)),
+                        ),
+                      ],
+                    ),
+                  if (materials.isNotEmpty)
+                    TextButton.icon(
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('Agregar ingrediente'),
+                      onPressed: () => setState(() => recipeEdits.add(
+                          (materialId: null,
+                              qtyCtrl: TextEditingController(text: '1')))),
+                    ),
+                  if (recipeEdits.isNotEmpty)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'Costo receta por unidad: ${recipeCost().toStringAsFixed(2)} (se usará como costo del producto)',
+                        style: const TextStyle(
+                            fontSize: 11, fontStyle: FontStyle.italic),
+                      ),
+                    ),
                 ] else ...[
                   TextField(controller: durationCtrl, decoration: const InputDecoration(labelText: 'Duración estimada (ej. 1.5 hrs)')),
                   TextField(controller: warrantyCtrl, decoration: const InputDecoration(labelText: 'Garantía')),
@@ -207,6 +305,13 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
 
     if (saved != true || !mounted) return;
     final repo = await ref.read(repositoryProvider.future);
+    final recipe = <RecipeItem>[
+      for (final e in recipeEdits)
+        if (e.materialId != null && (double.tryParse(e.qtyCtrl.text) ?? 0) > 0)
+          RecipeItem(
+              materialId: e.materialId!,
+              quantity: double.parse(e.qtyCtrl.text)),
+    ];
     try {
       await repo.saveProduct(Product(
         id: duplicate ? '' : (existing?.id ?? ''),
@@ -216,7 +321,10 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
         category: categoryCtrl.text.trim().isEmpty
             ? (isService ? 'Mecánica General' : 'General')
             : categoryCtrl.text.trim(),
-        costPrice: double.tryParse(costCtrl.text) ?? 0,
+        costPrice: recipe.isNotEmpty
+            ? recipeCost()
+            : (double.tryParse(costCtrl.text) ?? 0),
+        recipe: isService ? const [] : recipe,
         salePrice: double.tryParse(priceCtrl.text) ?? 0,
         currentStock: isService ? 0 : (double.tryParse(stockCtrl.text) ?? 0),
         minStock: isService ? 0 : (double.tryParse(minStockCtrl.text) ?? 5),
@@ -368,16 +476,30 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
                                     child: Icon(Icons.warning_amber,
                                         color: Colors.red, size: 18),
                                   ),
-                                IconButton(
-                                  tooltip: 'Duplicar',
-                                  icon: const Icon(Icons.copy, size: 20),
-                                  onPressed: () =>
-                                      _editProduct(p, null, true),
-                                ),
-                                IconButton(
-                                  tooltip: 'Eliminar',
-                                  icon: const Icon(Icons.delete_outline),
-                                  onPressed: () => _confirmDelete(p),
+                                PopupMenuButton<String>(
+                                  tooltip: 'Acciones',
+                                  icon: const Icon(Icons.more_vert, size: 20),
+                                  onSelected: (v) {
+                                    if (v == 'duplicate') {
+                                      _editProduct(p, null, true);
+                                    } else if (v == 'delete') {
+                                      _confirmDelete(p);
+                                    } else if (v == 'produce') {
+                                      _produceBatch(p);
+                                    }
+                                  },
+                                  itemBuilder: (_) => [
+                                    if (p.recipe.isNotEmpty)
+                                      const PopupMenuItem(
+                                          value: 'produce',
+                                          child: Text('Producir lote')),
+                                    const PopupMenuItem(
+                                        value: 'duplicate',
+                                        child: Text('Duplicar')),
+                                    const PopupMenuItem(
+                                        value: 'delete',
+                                        child: Text('Eliminar')),
+                                  ],
                                 ),
                               ],
                             ),
@@ -391,6 +513,110 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
         },
       ),
     );
+  }
+
+  /// Producción por receta: valida que haya materia prima suficiente,
+  /// descuenta los ingredientes y suma el lote al stock del producto.
+  Future<void> _produceBatch(Product p) async {
+    final materials = ref.read(rawMaterialsProvider).value ?? const <RawMaterial>[];
+    final unitsCtrl = TextEditingController(text: '1');
+
+    final saved = await showAppSheet<bool>(
+      context: context,
+      title: 'Producir lote: ${p.name}',
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) {
+          final units = double.tryParse(unitsCtrl.text) ?? 0;
+          final insufficient = <String>[];
+          for (final item in p.recipe) {
+            final m = materials.where((x) => x.id == item.materialId).firstOrNull;
+            if (m == null) continue;
+            final needed = item.quantity * units;
+            if (needed > m.currentStock) insufficient.add(m.name);
+          }
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: unitsCtrl,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                    labelText: 'Unidades a producir (${p.unit})'),
+                onChanged: (_) => setState(() {}),
+              ),
+              const SizedBox(height: 12),
+              const Text('Ingredientes necesarios:',
+                  style: TextStyle(fontWeight: FontWeight.bold)),
+              for (final item in p.recipe)
+                Builder(builder: (_) {
+                  final m = materials
+                      .where((x) => x.id == item.materialId)
+                      .firstOrNull;
+                  final needed = item.quantity * units;
+                  final missing = m == null || needed > m.currentStock;
+                  return Text(
+                    '• ${m?.name ?? 'Ingrediente eliminado'}: ${needed.toStringAsFixed(2)} ${m?.unit ?? ''} '
+                    '(hay ${m?.currentStock.toStringAsFixed(2) ?? '0'})',
+                    style: TextStyle(
+                        fontSize: 12,
+                        color: missing ? Colors.red : Colors.green.shade800),
+                  );
+                }),
+              if (insufficient.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    'Materia prima insuficiente: ${insufficient.join(', ')}. '
+                    'Registra una compra primero.',
+                    style: const TextStyle(
+                        color: Colors.red, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              const SizedBox(height: 8),
+              Text(
+                'Al confirmar se descuenta la materia prima y se suman $units ${p.unit} al stock.',
+                style: const TextStyle(fontSize: 11),
+              ),
+            ],
+          );
+        },
+      ),
+      actionsBuilder: (ctx) => [
+        TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar')),
+        FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Producir')),
+      ],
+    );
+
+    if (saved != true || !mounted) return;
+    final units = double.tryParse(unitsCtrl.text) ?? 0;
+    if (units <= 0) return;
+    // Validación final contra el stock actual.
+    for (final item in p.recipe) {
+      final m = materials.where((x) => x.id == item.materialId).firstOrNull;
+      if (m == null || item.quantity * units > m.currentStock) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('Materia prima insuficiente: ${m?.name ?? 'ingrediente'}')));
+        return;
+      }
+    }
+    final repo = await ref.read(repositoryProvider.future);
+    try {
+      await repo.produceBatch(p, materials, units);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('Lote producido: +$units ${p.unit} de ${p.name}')));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Error al producir: $e')));
+      }
+    }
   }
 
   Future<void> _confirmDelete(Product p) async {

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../clients/clients_screen.dart';
 import '../expenses/expenses_screen.dart';
 import '../purchase_orders/purchase_orders_screen.dart';
+import '../raw_materials/raw_materials_screen.dart';
 import '../reports/reports_screen.dart';
 import '../suppliers/suppliers_screen.dart';
 
@@ -17,6 +18,7 @@ class MoreMenuScreen extends StatelessWidget {
       (Icons.groups, 'Clientes', const ClientsScreen()),
       (Icons.local_shipping, 'Proveedores', const SuppliersScreen()),
       (Icons.shopping_bag, 'Órdenes de compra', const PurchaseOrdersScreen()),
+      (Icons.science, 'Materia Prima', const RawMaterialsScreen()),
       (Icons.money_off, 'Gastos', const ExpensesScreen()),
       (Icons.bar_chart, 'Reportes', const ReportsScreen()),
     ];

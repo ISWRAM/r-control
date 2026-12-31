@@ -6,6 +6,7 @@ import '../../models/product.dart';
 import '../../models/sale.dart';
 import '../../providers/providers.dart';
 import '../../util/app_sheet.dart';
+import '../../util/sales_analytics.dart';
 import 'ticket_receipt_dialog.dart';
 
 class SalesHistoryScreen extends ConsumerStatefulWidget {
@@ -67,14 +68,25 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
     };
   }
 
-  /// Diálogo de devolución — port de ProcessRefundDialog en Kotlin:
-  /// producto a re-ingresar, cantidad, monto y motivo.
+  /// Devolución con selección de productos del ticket: parsea itemsSummary
+  /// ("Nx nombre @ $precio = $total"), permite marcar qué artículos vuelven
+  /// y con qué cantidad, y calcula el monto automáticamente.
   Future<void> _processRefund(BuildContext context, WidgetRef ref, Sale sale) async {
     final products = ref.read(productsProvider).value ?? const <Product>[];
-    final qtyCtrl = TextEditingController(text: '1');
-    final amountCtrl = TextEditingController(text: sale.total.toStringAsFixed(2));
+    final cur = ref.read(settingsProvider).value?.currencySymbol ?? r'$';
     final reasonCtrl = TextEditingController();
-    Product? chosen;
+
+    // Artículos del ticket: si no se puede parsear ninguno, cae al monto total.
+    final lines = sale.itemsSummary
+        .split('\n')
+        .map(SalesAnalytics.parseSoldLine)
+        .whereType<SoldLine>()
+        .toList();
+    final selected = [for (final _ in lines) false];
+    final qtyCtrls = [
+      for (final l in lines)
+        TextEditingController(text: l.quantity.toStringAsFixed(0))
+    ];
 
     final confirmed = await showAppSheet<bool>(
       context: context,
@@ -90,70 +102,125 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
         ),
       ],
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setState) => Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Venta original: ${sale.invoiceNumber}',
-                    style: const TextStyle(fontWeight: FontWeight.bold)),
-                const SizedBox(height: 8),
+        builder: (ctx, setState) {
+          double amount = 0;
+          for (var i = 0; i < lines.length; i++) {
+            if (!selected[i]) continue;
+            final qty = double.tryParse(qtyCtrls[i].text) ?? 0;
+            final unitPrice =
+                lines[i].quantity > 0 ? lines[i].total / lines[i].quantity : 0.0;
+            amount += qty * unitPrice;
+          }
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Venta original: ${sale.invoiceNumber}',
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              const Text('Selecciona los productos a devolver:'),
+              const SizedBox(height: 4),
+              for (var i = 0; i < lines.length; i++)
                 Card(
+                  color: selected[i]
+                      ? Theme.of(ctx).colorScheme.errorContainer
+                      : null,
                   child: Padding(
-                    padding: const EdgeInsets.all(8),
-                    child: Text(sale.itemsSummary,
-                        style: const TextStyle(fontFamily: 'monospace', fontSize: 11)),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 8, vertical: 4),
+                    child: Row(
+                      children: [
+                        Checkbox(
+                          value: selected[i],
+                          onChanged: (v) =>
+                              setState(() => selected[i] = v ?? false),
+                        ),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(lines[i].name,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis),
+                              Text(
+                                  'Vendidos: ${lines[i].quantity} • $cur${lines[i].total.toStringAsFixed(2)}',
+                                  style: const TextStyle(fontSize: 11)),
+                            ],
+                          ),
+                        ),
+                        SizedBox(
+                          width: 72,
+                          child: TextField(
+                            controller: qtyCtrls[i],
+                            enabled: selected[i],
+                            keyboardType: TextInputType.number,
+                            decoration:
+                                const InputDecoration(labelText: 'Cant.'),
+                            onChanged: (_) => setState(() {}),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
-                  initialValue: chosen?.id,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                      labelText: 'Producto a re-ingresar al stock'),
-                  items: products
-                      .map((p) => DropdownMenuItem(
-                          value: p.id,
-                          child: Text('${p.name} (stock: ${p.currentStock.toStringAsFixed(0)})',
-                              overflow: TextOverflow.ellipsis)))
-                      .toList(),
-                  onChanged: (v) => setState(
-                      () => chosen = products.where((p) => p.id == v).firstOrNull),
+              if (lines.isEmpty)
+                Text('Monto total de la venta: $cur${sale.total.toStringAsFixed(2)}'),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                  'Monto a devolver: $cur${lines.isEmpty ? sale.total.toStringAsFixed(2) : amount.toStringAsFixed(2)}',
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, fontSize: 16),
                 ),
-                Row(
-                  children: [
-                    Expanded(
-                        child: TextField(
-                            controller: qtyCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(labelText: 'Cant. devuelta'))),
-                    const SizedBox(width: 8),
-                    Expanded(
-                        child: TextField(
-                            controller: amountCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(labelText: 'Monto a devolver'))),
-                  ],
-                ),
-                TextField(
-                    controller: reasonCtrl,
-                    decoration:
-                        const InputDecoration(labelText: 'Motivo de la devolución')),
-              ],
-        ),
+              ),
+              TextField(
+                  controller: reasonCtrl,
+                  decoration:
+                      const InputDecoration(labelText: 'Motivo de la devolución')),
+            ],
+          );
+        },
       ),
     );
 
     if (confirmed != true || !context.mounted) return;
     final repo = await ref.read(repositoryProvider.future);
-    final refundAmt = double.tryParse(amountCtrl.text) ?? sale.total;
-    final qty = double.tryParse(qtyCtrl.text) ?? 1.0;
+    if (!context.mounted) return;
+
+    // Cantidades validadas contra lo vendido y monto final.
+    double refundAmt = 0;
+    final returnedItems = <({Product product, double quantity})>[];
+    final summaryLines = <String>[];
+    for (var i = 0; i < lines.length; i++) {
+      if (!selected[i]) continue;
+      final qty = (double.tryParse(qtyCtrls[i].text) ?? 0)
+          .clamp(0.0, lines[i].quantity);
+      if (qty <= 0) continue;
+      final unitPrice =
+          lines[i].quantity > 0 ? lines[i].total / lines[i].quantity : 0.0;
+      refundAmt += qty * unitPrice;
+      summaryLines.add('DEVOLUCIÓN: ${lines[i].name} x$qty');
+      final match = products
+          .where((p) => p.name.trim() == lines[i].name.trim())
+          .firstOrNull;
+      if (match != null) {
+        returnedItems.add((product: match, quantity: qty));
+      }
+    }
+    if (lines.isEmpty) refundAmt = sale.total;
+    if (returnedItems.isEmpty && summaryLines.isEmpty && lines.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Selecciona al menos un producto con cantidad > 0')));
+      return;
+    }
+
     final refundSale = Sale(
       invoiceNumber: 'DEV-${DateTime.now().millisecondsSinceEpoch % 1000000}',
       clientId: sale.clientId,
       clientName: sale.clientName,
       clientTaxId: sale.clientTaxId,
       itemsSummary:
-          'DEVOLUCIÓN: ${chosen?.name ?? "Producto"} x$qty\nMotivo: ${reasonCtrl.text}',
+          '${summaryLines.join('\n')}${summaryLines.isNotEmpty ? '\n' : ''}Motivo: ${reasonCtrl.text}',
       subtotal: refundAmt,
       tax: 0.0,
       total: refundAmt,
@@ -164,10 +231,7 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
       refundReason: reasonCtrl.text,
     );
     try {
-      await repo.recordRefund(
-        refundSale,
-        chosen == null ? const [] : [(product: chosen!, quantity: qty)],
-      );
+      await repo.recordRefund(refundSale, returnedItems);
       if (context.mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('Devolución registrada')));

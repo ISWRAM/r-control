@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import 'raw_material.dart';
+
 /// Equivalente a data/model/Product.kt.
 /// Los nombres de campo deben coincidir exactamente con el toMap() de Kotlin.
 class Product {
@@ -17,6 +19,7 @@ class Product {
   final bool isService;
   final String estimatedDuration;
   final String warrantyText;
+  final List<RecipeItem> recipe;
   final Timestamp? createdAt;
   final Timestamp? updatedAt;
 
@@ -35,6 +38,7 @@ class Product {
     this.isService = false,
     this.estimatedDuration = '',
     this.warrantyText = '',
+    this.recipe = const [],
     this.createdAt,
     this.updatedAt,
   });
@@ -59,6 +63,9 @@ class Product {
       isService: d['isService'] as bool? ?? false,
       estimatedDuration: d['estimatedDuration'] as String? ?? '',
       warrantyText: d['warrantyText'] as String? ?? '',
+      recipe: (d['recipe'] as List<dynamic>? ?? const [])
+          .map((e) => RecipeItem.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList(),
       createdAt: d['createdAt'] as Timestamp?,
       updatedAt: d['updatedAt'] as Timestamp?,
     );
@@ -80,6 +87,9 @@ class Product {
         isService: d['isService'] as bool? ?? false,
         estimatedDuration: d['estimatedDuration'] as String? ?? '',
         warrantyText: d['warrantyText'] as String? ?? '',
+        recipe: (d['recipe'] as List<dynamic>? ?? const [])
+            .map((e) => RecipeItem.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList(),
       );
 
   Map<String, dynamic> toMap() {
@@ -98,6 +108,7 @@ class Product {
     if (supplierId.isNotEmpty) m['supplierId'] = supplierId;
     if (estimatedDuration.isNotEmpty) m['estimatedDuration'] = estimatedDuration;
     if (warrantyText.isNotEmpty) m['warrantyText'] = warrantyText;
+    if (recipe.isNotEmpty) m['recipe'] = recipe.map((e) => e.toJson()).toList();
     return m;
   }
 
@@ -116,6 +127,7 @@ class Product {
         'isService': isService,
         'estimatedDuration': estimatedDuration,
         'warrantyText': warrantyText,
+        'recipe': recipe.map((e) => e.toJson()).toList(),
       };
 
   Product copyWith({
@@ -133,6 +145,7 @@ class Product {
     bool? isService,
     String? estimatedDuration,
     String? warrantyText,
+    List<RecipeItem>? recipe,
     Timestamp? createdAt,
     Timestamp? updatedAt,
   }) =>
@@ -151,6 +164,7 @@ class Product {
         isService: isService ?? this.isService,
         estimatedDuration: estimatedDuration ?? this.estimatedDuration,
         warrantyText: warrantyText ?? this.warrantyText,
+        recipe: recipe ?? this.recipe,
         createdAt: createdAt ?? this.createdAt,
         updatedAt: updatedAt ?? this.updatedAt,
       );

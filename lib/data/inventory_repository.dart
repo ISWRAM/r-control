@@ -3,6 +3,7 @@ import '../models/client.dart';
 import '../models/expense.dart';
 import '../models/product.dart';
 import '../models/purchase_order.dart';
+import '../models/raw_material.dart';
 import '../models/sale.dart';
 import '../models/supplier.dart';
 
@@ -33,6 +34,20 @@ abstract class InventoryRepository {
   Stream<List<Expense>> observeExpenses();
   Future<String> saveExpense(Expense expense);
   Future<void> deleteExpense(String expenseId);
+
+  Stream<List<RawMaterial>> observeRawMaterials();
+  Future<String> saveRawMaterial(RawMaterial material);
+  Future<void> deleteRawMaterial(String materialId);
+
+  /// Compra de materia prima: suma [quantity] al stock y recalcula
+  /// unitCost = totalCost / quantity.
+  Future<void> purchaseRawMaterial(
+      RawMaterial material, double quantity, double totalCost);
+
+  /// Producción por receta: descuenta los ingredientes de la materia prima
+  /// y suma [units] al stock del producto.
+  Future<void> produceBatch(
+      Product product, List<RawMaterial> materials, double units);
 
   Stream<AppSettings> observeSettings();
   Future<void> saveSettings(AppSettings settings);

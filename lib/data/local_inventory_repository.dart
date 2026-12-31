@@ -10,6 +10,7 @@ import '../models/client.dart';
 import '../models/expense.dart';
 import '../models/product.dart';
 import '../models/purchase_order.dart';
+import '../models/raw_material.dart';
 import '../models/sale.dart';
 import '../models/supplier.dart';
 import 'inventory_repository.dart';
@@ -31,6 +32,7 @@ class LocalInventoryRepository implements InventoryRepository {
   List<PurchaseOrder> _purchaseOrders = [];
   List<Sale> _sales = [];
   List<Expense> _expenses = [];
+  List<RawMaterial> _rawMaterials = [];
   late AppSettings _settings;
 
   final _productsCtrl = StreamController<List<Product>>.broadcast();
@@ -40,6 +42,7 @@ class LocalInventoryRepository implements InventoryRepository {
   final _salesCtrl = StreamController<List<Sale>>.broadcast();
   final _expensesCtrl = StreamController<List<Expense>>.broadcast();
   final _settingsCtrl = StreamController<AppSettings>.broadcast();
+  final _rawMaterialsCtrl = StreamController<List<RawMaterial>>.broadcast();
 
   LocalInventoryRepository({this.localAccountName = 'Comercio Local'}) {
     _settings = AppSettings(
@@ -63,6 +66,7 @@ class LocalInventoryRepository implements InventoryRepository {
     _salesCtrl.add(List.unmodifiable(_sales));
     _expensesCtrl.add(List.unmodifiable(_expenses));
     _settingsCtrl.add(_settings);
+    _rawMaterialsCtrl.add(List.unmodifiable(_rawMaterials));
   }
 
   Future<void> _loadFromDisk() async {
@@ -87,6 +91,7 @@ class LocalInventoryRepository implements InventoryRepository {
           _jsonList(root['purchaseOrders']).map(PurchaseOrder.fromLocalJson).toList();
       _sales = _jsonList(root['sales']).map(Sale.fromLocalJson).toList();
       _expenses = _jsonList(root['expenses']).map(Expense.fromLocalJson).toList();
+      _rawMaterials = _jsonList(root['rawMaterials']).map(RawMaterial.fromLocalJson).toList();
       final s = root['settings'];
       if (s is Map<String, dynamic>) {
         _settings = AppSettings.fromLocalJson(s, localAccountName: localAccountName);
@@ -124,6 +129,7 @@ class LocalInventoryRepository implements InventoryRepository {
         'purchaseOrders': _purchaseOrders.map((o) => o.toLocalJson()).toList(),
         'sales': _sales.map((s) => s.toLocalJson()).toList(),
         'expenses': _expenses.map((e) => e.toLocalJson()).toList(),
+        'rawMaterials': _rawMaterials.map((m) => m.toLocalJson()).toList(),
         'settings': _settings.toLocalJson(),
       };
       await _file.writeAsString(const JsonEncoder.withIndent('  ').convert(root));
@@ -362,6 +368,72 @@ class LocalInventoryRepository implements InventoryRepository {
   // -------------------------------------------------------------
   // Settings
   // -------------------------------------------------------------
+  // -------------------------------------------------------------
+  // Raw materials & recipes
+  // -------------------------------------------------------------
+  @override
+  Stream<List<RawMaterial>> observeRawMaterials() async* {
+    yield List.unmodifiable(_rawMaterials);
+    yield* _rawMaterialsCtrl.stream;
+  }
+
+  @override
+  Future<String> saveRawMaterial(RawMaterial material) async {
+    final id = material.id.isEmpty ? _uuid.v4() : material.id;
+    final item = material.copyWith(id: id);
+    final idx = _rawMaterials.indexWhere((m) => m.id == id);
+    if (idx >= 0) {
+      _rawMaterials[idx] = item;
+    } else {
+      _rawMaterials.add(item);
+    }
+    _emitAll();
+    await _persist();
+    return id;
+  }
+
+  @override
+  Future<void> deleteRawMaterial(String materialId) async {
+    _rawMaterials.removeWhere((m) => m.id == materialId);
+    _emitAll();
+    await _persist();
+  }
+
+  @override
+  Future<void> purchaseRawMaterial(
+      RawMaterial material, double quantity, double totalCost) async {
+    final idx = _rawMaterials.indexWhere((m) => m.id == material.id);
+    if (idx < 0) return;
+    final m = _rawMaterials[idx];
+    _rawMaterials[idx] = m.copyWith(
+      currentStock: m.currentStock + quantity,
+      unitCost: quantity > 0 ? totalCost / quantity : m.unitCost,
+    );
+    _emitAll();
+    await _persist();
+  }
+
+  @override
+  Future<void> produceBatch(
+      Product product, List<RawMaterial> materials, double units) async {
+    for (final item in product.recipe) {
+      final idx =
+          _rawMaterials.indexWhere((m) => m.id == item.materialId);
+      if (idx < 0) continue;
+      final m = _rawMaterials[idx];
+      _rawMaterials[idx] = m.copyWith(
+          currentStock:
+              (m.currentStock - item.quantity * units).clamp(0.0, double.infinity));
+    }
+    final pIdx = _products.indexWhere((p) => p.id == product.id);
+    if (pIdx >= 0) {
+      _products[pIdx] = _products[pIdx]
+          .copyWith(currentStock: _products[pIdx].currentStock + units);
+    }
+    _emitAll();
+    await _persist();
+  }
+
   @override
   Stream<AppSettings> observeSettings() async* {
     yield _settings;

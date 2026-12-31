@@ -126,6 +126,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
   String _category = 'Todos';
   String? _unregisteredCode;
   final _searchCtrl = TextEditingController();
+  bool _checkoutOpen = false;
 
   @override
   void dispose() {
@@ -158,19 +159,19 @@ class _PosScreenState extends ConsumerState<PosScreen> {
   /// método de pago con captura de últimos 4 dígitos (tarjeta) o folio de
   /// seguimiento (transferencia), monto pagado y cambio.
   Future<void> _checkout(List<CartItem> cart) async {
-    final settings = ref.read(settingsProvider).value ?? const AppSettings();
-    // Espera el primer evento del stream (si solo se lee .value puede no
-    // haber emitido y el selector mostraría únicamente "Público General").
-    // Con fallback: si el stream falla o tarda (offline), no bloquea el cobro.
-    List<Client> clients;
+    // Anti-repetición: el sheet abre al instante; sin este guard cada toque
+    // en Cobrar apilaba otro sheet (los clientes se cargan dentro, en vivo).
+    if (_checkoutOpen) return;
+    _checkoutOpen = true;
     try {
-      clients = await ref
-          .read(clientsProvider.future)
-          .timeout(const Duration(seconds: 3));
-    } catch (_) {
-      clients = ref.read(clientsProvider).value ?? const <Client>[];
+      await _doCheckout(cart);
+    } finally {
+      _checkoutOpen = false;
     }
-    if (!mounted) return;
+  }
+
+  Future<void> _doCheckout(List<CartItem> cart) async {
+    final settings = ref.read(settingsProvider).value ?? const AppSettings();
     final cur = settings.currencySymbol;
     final isMexico = settings.countryFiscalRegime != 'USA';
     final subtotal = cart.fold<double>(0, (acc, i) => acc + i.subtotal);
@@ -188,7 +189,11 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (ctx) => StatefulBuilder(
+      builder: (ctx) => Consumer(
+        builder: (ctx, ref, _) {
+          // Clientes en vivo: abre al instante con caché y se actualiza solo.
+          final clients = ref.watch(clientsProvider).value ?? const <Client>[];
+          return StatefulBuilder(
         builder: (ctx, setState) {
           final paid = double.tryParse(paidCtrl.text) ?? 0;
           final change = (paid - total).clamp(0.0, double.infinity);
@@ -383,6 +388,8 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                 ),
               ),
             ),
+          );
+        },
           );
         },
       ),
