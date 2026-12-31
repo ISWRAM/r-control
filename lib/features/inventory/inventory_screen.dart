@@ -103,7 +103,6 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
     final suppliers = ref.read(suppliersProvider).value ?? const [];
     String? supplierId = existing?.supplierId.isNotEmpty == true ? existing!.supplierId : null;
     // Receta: ingredientes de materia prima por unidad de producto.
-    final materials = ref.read(rawMaterialsProvider).value ?? const <RawMaterial>[];
     final recipeEdits = <({String? materialId, TextEditingController qtyCtrl})>[
       for (final item in existing?.recipe ?? const <RecipeItem>[])
         (
@@ -115,10 +114,10 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
         ),
     ];
 
-    double recipeCost() {
+    double recipeCost(List<RawMaterial> mats) {
       var total = 0.0;
       for (final e in recipeEdits) {
-        final m = materials.where((x) => x.id == e.materialId).firstOrNull;
+        final m = mats.where((x) => x.id == e.materialId).firstOrNull;
         total += (m?.unitCost ?? 0) *
             (double.tryParse(e.qtyCtrl.text) ?? 0);
       }
@@ -136,7 +135,13 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
         TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
         FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Guardar')),
       ],
-      builder: (ctx) => StatefulBuilder(
+      builder: (ctx) => Consumer(
+        builder: (ctx, ref, _) {
+          // Materia prima en vivo: la sección de receta aparece aunque el
+          // stream no hubiera emitido al abrir el editor.
+          final materials =
+              ref.watch(rawMaterialsProvider).value ?? const <RawMaterial>[];
+          return StatefulBuilder(
         builder: (ctx, setState) => Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -289,7 +294,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
                     Align(
                       alignment: Alignment.centerLeft,
                       child: Text(
-                        'Costo receta por unidad: ${recipeCost().toStringAsFixed(2)} (se usará como costo del producto)',
+                        'Costo receta por unidad: ${recipeCost(materials).toStringAsFixed(2)} (se usará como costo del producto)',
                         style: const TextStyle(
                             fontSize: 11, fontStyle: FontStyle.italic),
                       ),
@@ -300,11 +305,15 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
                 ],
               ],
         ),
+          );
+        },
       ),
     );
 
     if (saved != true || !mounted) return;
     final repo = await ref.read(repositoryProvider.future);
+    final latestMaterials =
+        ref.read(rawMaterialsProvider).value ?? const <RawMaterial>[];
     final recipe = <RecipeItem>[
       for (final e in recipeEdits)
         if (e.materialId != null && (double.tryParse(e.qtyCtrl.text) ?? 0) > 0)
@@ -322,7 +331,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
             ? (isService ? 'Mecánica General' : 'General')
             : categoryCtrl.text.trim(),
         costPrice: recipe.isNotEmpty
-            ? recipeCost()
+            ? recipeCost(latestMaterials)
             : (double.tryParse(costCtrl.text) ?? 0),
         recipe: isService ? const [] : recipe,
         salePrice: double.tryParse(priceCtrl.text) ?? 0,

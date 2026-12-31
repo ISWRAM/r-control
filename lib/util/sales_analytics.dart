@@ -23,15 +23,30 @@ class SalesAnalytics {
 
   static SoldLine? parseSoldLine(String line) {
     final m = _soldLine.firstMatch(line);
-    if (m == null) return null;
-    final quantity = double.tryParse(m.group(1) ?? '');
-    final name = (m.group(2) ?? '').trim();
-    if (quantity == null || name.isEmpty) return null;
+    if (m != null) {
+      final quantity = double.tryParse(m.group(1) ?? '');
+      final name = (m.group(2) ?? '').trim();
+      if (quantity == null || name.isEmpty) return null;
+      return SoldLine(
+          quantity: quantity,
+          name: name,
+          total: double.tryParse(m.group(3) ?? '') ?? 0.0);
+    }
+    // Formato legado sin @ ni = (ventas antiguas del port Flutter):
+    // "1x Aguachile Negro $130.00"
+    final legacy = _legacySoldLine.firstMatch(line.trim());
+    if (legacy == null) return null;
+    final qty = double.tryParse(legacy.group(1) ?? '');
+    final name = (legacy.group(2) ?? '').trim();
+    if (qty == null || name.isEmpty) return null;
     return SoldLine(
-        quantity: quantity,
+        quantity: qty,
         name: name,
-        total: double.tryParse(m.group(3) ?? '') ?? 0.0);
+        total: double.tryParse(legacy.group(3) ?? '') ?? 0.0);
   }
+
+  static final _legacySoldLine =
+      RegExp(r'^(\d+(?:\.\d+)?)\s*x\s+(.+?)\s+\$?(\d+(?:\.\d+)?)$');
 
   static SoldLine? parseRefundLine(String text) {
     final m = _refundLine.firstMatch(text);

@@ -1,0 +1,248 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default-deny all undefined paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128;
+    }
+
+    function isValidProduct(data) {
+      return data.userId is string &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 150 &&
+             (!('barcode' in data) || data.barcode == null || (data.barcode is string && data.barcode.size() <= 100)) &&
+             (!('category' in data) || data.category == null || (data.category is string && data.category.size() <= 100)) &&
+             (!('costPrice' in data) || data.costPrice == null || data.costPrice is number) &&
+             data.salePrice is number && data.salePrice >= 0 &&
+             data.currentStock is number &&
+             data.minStock is number && data.minStock >= 0 &&
+             (!('unit' in data) || data.unit == null || (data.unit is string && data.unit.size() <= 50)) &&
+             (!('supplierId' in data) || data.supplierId == null || (data.supplierId is string && data.supplierId.size() <= 128)) &&
+             (!('isService' in data) || data.isService == null || data.isService is bool) &&
+             (!('estimatedDuration' in data) || data.estimatedDuration == null || (data.estimatedDuration is string && data.estimatedDuration.size() <= 100)) &&
+             (!('warrantyText' in data) || data.warrantyText == null || (data.warrantyText is string && data.warrantyText.size() <= 200));
+    }
+
+    function isValidClient(data) {
+      return data.userId is string &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 150 &&
+             (!('taxId' in data) || data.taxId == null || (data.taxId is string && data.taxId.size() <= 50)) &&
+             (!('phone' in data) || data.phone == null || (data.phone is string && data.phone.size() <= 50)) &&
+             (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 150)) &&
+             (!('address' in data) || data.address == null || (data.address is string && data.address.size() <= 300)) &&
+             (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 500)) &&
+             (!('creditBalance' in data) || data.creditBalance == null || data.creditBalance is number);
+    }
+
+    function isValidSupplier(data) {
+      return data.userId is string &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 150 &&
+             (!('contactName' in data) || data.contactName == null || (data.contactName is string && data.contactName.size() <= 150)) &&
+             (!('phone' in data) || data.phone == null || (data.phone is string && data.phone.size() <= 50)) &&
+             (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 150)) &&
+             (!('address' in data) || data.address == null || (data.address is string && data.address.size() <= 300)) &&
+             (!('suppliedProductNames' in data) || data.suppliedProductNames == null || (data.suppliedProductNames is string && data.suppliedProductNames.size() <= 500)) &&
+             (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 500));
+    }
+
+    function isValidPurchaseOrder(data) {
+      return data.userId is string &&
+             data.supplierId is string && data.supplierId.size() <= 128 &&
+             data.supplierName is string && data.supplierName.size() <= 150 &&
+             data.orderNumber is string && data.orderNumber.size() <= 100 &&
+             (!('itemsSummary' in data) || data.itemsSummary == null || (data.itemsSummary is string && data.itemsSummary.size() <= 2000)) &&
+             data.totalAmount is number && data.totalAmount >= 0 &&
+             data.status is string && data.status.size() <= 50 &&
+             (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 500));
+    }
+
+    function isValidSale(data) {
+      return data.userId is string &&
+             data.invoiceNumber is string && data.invoiceNumber.size() <= 100 &&
+             (!('clientId' in data) || data.clientId == null || (data.clientId is string && data.clientId.size() <= 128)) &&
+             (!('clientName' in data) || data.clientName == null || (data.clientName is string && data.clientName.size() <= 150)) &&
+             (!('clientTaxId' in data) || data.clientTaxId == null || (data.clientTaxId is string && data.clientTaxId.size() <= 50)) &&
+             (!('itemsSummary' in data) || data.itemsSummary == null || (data.itemsSummary is string && data.itemsSummary.size() <= 3000)) &&
+             (!('subtotal' in data) || data.subtotal == null || data.subtotal is number) &&
+             (!('tax' in data) || data.tax == null || data.tax is number) &&
+             data.total is number &&
+             data.paymentMethod is string && data.paymentMethod.size() <= 50 &&
+             (!('amountPaid' in data) || data.amountPaid == null || data.amountPaid is number) &&
+             (!('changeAmount' in data) || data.changeAmount == null || data.changeAmount is number) &&
+             (!('isInvoice' in data) || data.isInvoice == null || data.isInvoice is bool) &&
+             (!('isRefund' in data) || data.isRefund == null || data.isRefund is bool) &&
+             (!('originalSaleId' in data) || data.originalSaleId == null || (data.originalSaleId is string && data.originalSaleId.size() <= 128)) &&
+             (!('refundReason' in data) || data.refundReason == null || (data.refundReason is string && data.refundReason.size() <= 500));
+    }
+
+    function isValidExpense(data) {
+      return data.userId is string &&
+             data.title is string && data.title.size() > 0 && data.title.size() <= 150 &&
+             (!('category' in data) || data.category == null || (data.category is string && data.category.size() <= 100)) &&
+             data.amount is number && data.amount >= 0 &&
+             (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 500));
+    }
+
+    function isValidRawMaterial(data) {
+      return data.userId is string &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 150 &&
+             data.unit is string && data.unit.size() <= 10 &&
+             data.currentStock is number &&
+             data.unitCost is number &&
+             (!('supplierName' in data) || data.supplierName == null || (data.supplierName is string && data.supplierName.size() <= 150)) &&
+             (!('availableForSale' in data) || data.availableForSale == null || data.availableForSale is bool) &&
+             (!('salePrice' in data) || data.salePrice == null || data.salePrice is number);
+    }
+
+    function isValidSettings(data) {
+      return data.userId is string &&
+             data.businessName is string && data.businessName.size() > 0 && data.businessName.size() <= 150 &&
+             (!('businessTaxId' in data) || data.businessTaxId == null || (data.businessTaxId is string && data.businessTaxId.size() <= 50)) &&
+             (!('businessAddress' in data) || data.businessAddress == null || (data.businessAddress is string && data.businessAddress.size() <= 300)) &&
+             (!('businessPhone' in data) || data.businessPhone == null || (data.businessPhone is string && data.businessPhone.size() <= 50)) &&
+             (!('ticketHeader' in data) || data.ticketHeader == null || (data.ticketHeader is string && data.ticketHeader.size() <= 500)) &&
+             (!('ticketFooter' in data) || data.ticketFooter == null || (data.ticketFooter is string && data.ticketFooter.size() <= 500)) &&
+             (!('taxRate' in data) || data.taxRate == null || data.taxRate is number) &&
+             (!('currencySymbol' in data) || data.currencySymbol == null || (data.currencySymbol is string && data.currencySymbol.size() <= 10)) &&
+             (!('lowStockGlobalAlert' in data) || data.lowStockGlobalAlert == null || data.lowStockGlobalAlert is bool) &&
+             (!('logoBase64' in data) || data.logoBase64 == null || (data.logoBase64 is string && data.logoBase64.size() <= 400000)) &&
+             (!('countryFiscalRegime' in data) || data.countryFiscalRegime == null || (data.countryFiscalRegime is string && data.countryFiscalRegime.size() <= 30)) &&
+             (!('postalCode' in data) || data.postalCode == null || (data.postalCode is string && data.postalCode.size() <= 20)) &&
+             (!('legalTermsAccepted' in data) || data.legalTermsAccepted == null || data.legalTermsAccepted is bool) &&
+             (!('legalTermsAcceptedAt' in data) || data.legalTermsAcceptedAt == null || (data.legalTermsAcceptedAt is string && data.legalTermsAcceptedAt.size() <= 60));
+    }
+
+    match /users/{userId} {
+      allow get, list: if isSignedIn() && request.auth.uid == userId;
+
+      match /products/{productId} {
+        allow get, list, delete: if isSignedIn() && request.auth.uid == userId;
+        allow create: if isSignedIn() &&
+                         request.auth.uid == userId &&
+                         isValidId(productId) &&
+                         request.resource.data.userId == userId &&
+                         request.resource.data.createdAt is timestamp &&
+                         request.resource.data.createdAt <= request.time &&
+                         isValidProduct(request.resource.data);
+        allow update: if isSignedIn() &&
+                         request.auth.uid == userId &&
+                         request.resource.data.userId == resource.data.userId &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         isValidProduct(request.resource.data);
+      }
+
+      match /clients/{clientId} {
+        allow get, list, delete: if isSignedIn() && request.auth.uid == userId;
+        allow create: if isSignedIn() &&
+                         request.auth.uid == userId &&
+                         isValidId(clientId) &&
+                         request.resource.data.userId == userId &&
+                         request.resource.data.createdAt is timestamp &&
+                         request.resource.data.createdAt <= request.time &&
+                         isValidClient(request.resource.data);
+        allow update: if isSignedIn() &&
+                         request.auth.uid == userId &&
+                         request.resource.data.userId == resource.data.userId &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         isValidClient(request.resource.data);
+      }
+
+      match /suppliers/{supplierId} {
+        allow get, list, delete: if isSignedIn() && request.auth.uid == userId;
+        allow create: if isSignedIn() &&
+                         request.auth.uid == userId &&
+                         isValidId(supplierId) &&
+                         request.resource.data.userId == userId &&
+                         request.resource.data.createdAt is timestamp &&
+                         request.resource.data.createdAt <= request.time &&
+                         isValidSupplier(request.resource.data);
+        allow update: if isSignedIn() &&
+                         request.auth.uid == userId &&
+                         request.resource.data.userId == resource.data.userId &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         isValidSupplier(request.resource.data);
+      }
+
+      match /purchaseOrders/{orderId} {
+        allow get, list, delete: if isSignedIn() && request.auth.uid == userId;
+        allow create: if isSignedIn() &&
+                         request.auth.uid == userId &&
+                         isValidId(orderId) &&
+                         request.resource.data.userId == userId &&
+                         request.resource.data.createdAt is timestamp &&
+                         request.resource.data.createdAt <= request.time &&
+                         isValidPurchaseOrder(request.resource.data);
+        allow update: if isSignedIn() &&
+                         request.auth.uid == userId &&
+                         request.resource.data.userId == resource.data.userId &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         isValidPurchaseOrder(request.resource.data);
+      }
+
+      match /sales/{saleId} {
+        allow get, list, delete: if isSignedIn() && request.auth.uid == userId;
+        allow create: if isSignedIn() &&
+                         request.auth.uid == userId &&
+                         isValidId(saleId) &&
+                         request.resource.data.userId == userId &&
+                         request.resource.data.createdAt is timestamp &&
+                         request.resource.data.createdAt <= request.time &&
+                         isValidSale(request.resource.data);
+        allow update: if isSignedIn() &&
+                         request.auth.uid == userId &&
+                         request.resource.data.userId == resource.data.userId &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         isValidSale(request.resource.data);
+      }
+
+      match /expenses/{expenseId} {
+        allow get, list, delete: if isSignedIn() && request.auth.uid == userId;
+        allow create: if isSignedIn() &&
+                         request.auth.uid == userId &&
+                         isValidId(expenseId) &&
+                         request.resource.data.userId == userId &&
+                         request.resource.data.createdAt is timestamp &&
+                         request.resource.data.createdAt <= request.time &&
+                         isValidExpense(request.resource.data);
+        allow update: if isSignedIn() &&
+                         request.auth.uid == userId &&
+                         request.resource.data.userId == resource.data.userId &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         isValidExpense(request.resource.data);
+      }
+
+      match /rawMaterials/{materialId} {
+        allow get, list, delete: if isSignedIn() && request.auth.uid == userId;
+        allow create: if isSignedIn() &&
+                         request.auth.uid == userId &&
+                         isValidId(materialId) &&
+                         request.resource.data.userId == userId &&
+                         request.resource.data.createdAt is timestamp &&
+                         request.resource.data.createdAt <= request.time &&
+                         isValidRawMaterial(request.resource.data);
+        allow update: if isSignedIn() &&
+                         request.auth.uid == userId &&
+                         request.resource.data.userId == resource.data.userId &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         isValidRawMaterial(request.resource.data);
+      }
+
+      match /settings/{settingsId} {
+        allow get, list, delete: if isSignedIn() && request.auth.uid == userId;
+        allow create, update: if isSignedIn() &&
+                                 request.auth.uid == userId &&
+                                 isValidId(settingsId) &&
+                                 request.resource.data.userId == userId &&
+                                 isValidSettings(request.resource.data);
+      }
+    }
+  }
+}

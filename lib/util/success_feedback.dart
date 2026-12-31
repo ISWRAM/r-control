@@ -57,16 +57,19 @@ class _SuccessOverlayState extends State<_SuccessOverlay>
         child: ScaleTransition(
           scale: _scale,
           child: Container(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
             decoration: BoxDecoration(
               color: Theme.of(context).colorScheme.surface,
-              shape: BoxShape.circle,
+              borderRadius: BorderRadius.circular(20),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 const Icon(Icons.check_circle, color: Colors.green, size: 64),
-                Text(widget.message, style: const TextStyle(fontSize: 12)),
+                const SizedBox(height: 8),
+                Text(widget.message,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 14)),
               ],
             ),
           ),

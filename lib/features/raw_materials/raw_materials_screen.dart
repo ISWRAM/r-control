@@ -18,7 +18,12 @@ class RawMaterialsScreen extends ConsumerWidget {
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final supplierCtrl =
         TextEditingController(text: existing?.supplierName ?? '');
+    final salePriceCtrl = TextEditingController(
+        text: existing != null && existing.salePrice > 0
+            ? existing.salePrice.toStringAsFixed(2)
+            : '');
     String unit = existing?.unit ?? 'g';
+    var forSale = existing?.availableForSale ?? false;
 
     final saved = await showAppSheet<bool>(
       context: context,
@@ -55,6 +60,24 @@ class RawMaterialsScreen extends ConsumerWidget {
                     'El stock y el costo por unidad se calculan al registrar la primera compra.',
                     style: TextStyle(fontSize: 12)),
               ),
+            const Divider(height: 20),
+            // Venta directa en el POS (ej. vasos, bolsas desechables).
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Disponible para venta en el menú'),
+              subtitle: const Text(
+                  'Aparece como artículo vendible en la pantalla de Venta',
+                  style: TextStyle(fontSize: 11)),
+              value: forSale,
+              onChanged: (v) => setState(() => forSale = v),
+            ),
+            if (forSale)
+              TextField(
+                controller: salePriceCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                    labelText: 'Precio de venta por unidad'),
+              ),
           ],
         ),
       ),
@@ -78,6 +101,10 @@ class RawMaterialsScreen extends ConsumerWidget {
         supplierName: supplierCtrl.text.trim(),
         currentStock: existing?.currentStock ?? 0,
         unitCost: existing?.unitCost ?? 0,
+        availableForSale: forSale,
+        salePrice: forSale
+            ? (double.tryParse(salePriceCtrl.text) ?? 0)
+            : 0,
         createdAt: existing?.createdAt,
       ));
     } catch (e) {
@@ -235,7 +262,8 @@ class RawMaterialsScreen extends ConsumerWidget {
                   title: Text(m.name),
                   subtitle: Text(
                       'Stock: ${_fmt(m.currentStock)} ${m.unit}'
-                      '${m.supplierName.isNotEmpty ? ' • ${m.supplierName}' : ''}'),
+                      '${m.supplierName.isNotEmpty ? ' • ${m.supplierName}' : ''}'
+                      '${m.availableForSale ? ' • En venta: $cur${m.salePrice.toStringAsFixed(2)}' : ''}'),
                   trailing: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.end,

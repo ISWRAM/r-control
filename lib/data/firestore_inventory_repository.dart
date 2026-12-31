@@ -197,15 +197,24 @@ class FirestoreInventoryRepository implements InventoryRepository {
       ..['createdAt'] = FieldValue.serverTimestamp();
     await saleDoc.set(payload);
 
-    // Descuenta stock solo de bienes físicos, nunca de servicios
+    // Descuenta stock solo de bienes físicos, nunca de servicios.
+    // Los ids 'rm_' corresponden a materia prima vendible, no a productos.
     final productsCol = _col(uid, 'products');
+    final materialsCol = _col(uid, 'rawMaterials');
     for (final item in cartItems) {
       if (item.product.id.isNotEmpty && !item.product.isService) {
         final newStock = (item.product.currentStock - item.quantity);
-        await productsCol.doc(item.product.id).update({
-          'currentStock': newStock < 0 ? 0.0 : newStock,
-          'updatedAt': FieldValue.serverTimestamp(),
-        });
+        if (item.product.id.startsWith('rm_')) {
+          await materialsCol.doc(item.product.id.substring(3)).update({
+            'currentStock': newStock < 0 ? 0.0 : newStock,
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+        } else {
+          await productsCol.doc(item.product.id).update({
+            'currentStock': newStock < 0 ? 0.0 : newStock,
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+        }
       }
     }
     return saleDoc.id;

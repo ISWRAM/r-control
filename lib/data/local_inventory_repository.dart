@@ -301,6 +301,16 @@ class LocalInventoryRepository implements InventoryRepository {
     _sales.add(sale.copyWith(id: id, userId: 'local_account'));
     for (final item in cartItems) {
       if (item.product.id.isNotEmpty && !item.product.isService) {
+        if (item.product.id.startsWith('rm_')) {
+          final mId = item.product.id.substring(3);
+          final mIdx = _rawMaterials.indexWhere((m) => m.id == mId);
+          if (mIdx >= 0) {
+            final newStock = _rawMaterials[mIdx].currentStock - item.quantity;
+            _rawMaterials[mIdx] = _rawMaterials[mIdx]
+                .copyWith(currentStock: newStock < 0 ? 0 : newStock);
+          }
+          continue;
+        }
         final idx = _products.indexWhere((p) => p.id == item.product.id);
         if (idx >= 0) {
           final newStock = _products[idx].currentStock - item.quantity;

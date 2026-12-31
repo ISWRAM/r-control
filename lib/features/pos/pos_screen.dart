@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../models/app_settings.dart';
 import '../../models/client.dart';
 import '../../models/product.dart';
+import '../../models/raw_material.dart';
 import '../../models/sale.dart';
 import '../../providers/providers.dart';
 import '../../util/cart_persistence.dart';
@@ -447,7 +448,25 @@ class _PosScreenState extends ConsumerState<PosScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final products = ref.watch(productsProvider).value ?? const <Product>[];
+    // Catálogo = productos + materia prima habilitada para venta directa.
+    // Los materiales llevan id 'rm_<materialId>' para que recordSale
+    // descuente su stock en la colección rawMaterials.
+    final catalog = ref.watch(productsProvider).value ?? const <Product>[];
+    final materials =
+        ref.watch(rawMaterialsProvider).value ?? const <RawMaterial>[];
+    final products = [
+      ...catalog,
+      for (final m in materials.where((m) => m.availableForSale))
+        Product(
+          id: 'rm_${m.id}',
+          name: m.name,
+          category: 'Materia Prima',
+          salePrice: m.salePrice,
+          currentStock: m.currentStock,
+          unit: m.unit,
+          minStock: 0,
+        ),
+    ];
     final settings = ref.watch(settingsProvider).value ?? const AppSettings();
     final cart = ref.watch(cartProvider);
     final total = cart.fold<double>(

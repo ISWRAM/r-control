@@ -13,6 +13,8 @@ class RawMaterial {
   final double currentStock;
   final double unitCost;
   final String supplierName;
+  final bool availableForSale;
+  final double salePrice;
   final Timestamp? createdAt;
   final Timestamp? updatedAt;
 
@@ -24,6 +26,8 @@ class RawMaterial {
     this.currentStock = 0.0,
     this.unitCost = 0.0,
     this.supplierName = '',
+    this.availableForSale = false,
+    this.salePrice = 0.0,
     this.createdAt,
     this.updatedAt,
   });
@@ -40,6 +44,8 @@ class RawMaterial {
       currentStock: (d['currentStock'] as num?)?.toDouble() ?? 0.0,
       unitCost: (d['unitCost'] as num?)?.toDouble() ?? 0.0,
       supplierName: d['supplierName'] as String? ?? '',
+      availableForSale: d['availableForSale'] as bool? ?? false,
+      salePrice: (d['salePrice'] as num?)?.toDouble() ?? 0.0,
       createdAt: d['createdAt'] as Timestamp?,
       updatedAt: d['updatedAt'] as Timestamp?,
     );
@@ -53,6 +59,8 @@ class RawMaterial {
         currentStock: (d['currentStock'] as num?)?.toDouble() ?? 0.0,
         unitCost: (d['unitCost'] as num?)?.toDouble() ?? 0.0,
         supplierName: d['supplierName'] as String? ?? '',
+        availableForSale: d['availableForSale'] as bool? ?? false,
+        salePrice: (d['salePrice'] as num?)?.toDouble() ?? 0.0,
       );
 
   Map<String, dynamic> toMap() => {
@@ -62,6 +70,8 @@ class RawMaterial {
         'currentStock': currentStock,
         'unitCost': unitCost,
         if (supplierName.isNotEmpty) 'supplierName': supplierName,
+        'availableForSale': availableForSale,
+        if (salePrice > 0) 'salePrice': salePrice,
       };
 
   Map<String, dynamic> toLocalJson() => {
@@ -71,6 +81,8 @@ class RawMaterial {
         'currentStock': currentStock,
         'unitCost': unitCost,
         'supplierName': supplierName,
+        'availableForSale': availableForSale,
+        'salePrice': salePrice,
       };
 
   RawMaterial copyWith({
@@ -80,6 +92,8 @@ class RawMaterial {
     double? currentStock,
     double? unitCost,
     String? supplierName,
+    bool? availableForSale,
+    double? salePrice,
   }) =>
       RawMaterial(
         id: id ?? this.id,
@@ -89,6 +103,8 @@ class RawMaterial {
         currentStock: currentStock ?? this.currentStock,
         unitCost: unitCost ?? this.unitCost,
         supplierName: supplierName ?? this.supplierName,
+        availableForSale: availableForSale ?? this.availableForSale,
+        salePrice: salePrice ?? this.salePrice,
         createdAt: createdAt,
         updatedAt: updatedAt,
       );
