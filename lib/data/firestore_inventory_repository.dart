@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import '../models/app_settings.dart';
 import '../models/client.dart';
+import '../models/daily_availability.dart';
 import '../models/expense.dart';
 import '../models/product.dart';
 import '../models/production_batch.dart';
@@ -11,6 +12,7 @@ import '../models/raw_material.dart';
 import '../models/sale.dart';
 import '../models/supplier.dart';
 import 'inventory_repository.dart';
+import '../util/daily_utils.dart';
 
 /// Port de InventoryRepository.kt.
 /// Usa la base de datos por defecto: la base nombrada de AI Studio nunca existió
@@ -190,7 +192,9 @@ class FirestoreInventoryRepository implements InventoryRepository {
   }
 
   @override
-  Future<String> recordSale(Sale sale, List<CartItem> cartItems) async {
+  Future<String> recordSale(
+      Sale sale, List<CartItem> cartItems,
+      {List<DailyAvailability> daily = const []}) async {
     final uid = requireUserId();
     final saleDoc = _col(uid, 'sales').doc();
     final payload = sale.toMap()
@@ -198,20 +202,31 @@ class FirestoreInventoryRepository implements InventoryRepository {
       ..['createdAt'] = FieldValue.serverTimestamp();
     await saleDoc.set(payload);
 
-    // Descuenta stock solo de bienes físicos, nunca de servicios.
-    // Los ids 'rm_' corresponden a materia prima vendible, no a productos.
+    final now = DateTime.now();
+    final todayKey = todayDateKey(now);
+    // Artículos marcados hoy: solo consumen la disponibilidad del día.
+    // El resto conserva el descuento de stock (bienes físicos, no servicios).
     final productsCol = _col(uid, 'products');
     final materialsCol = _col(uid, 'rawMaterials');
     for (final item in cartItems) {
       if (item.product.id.isNotEmpty && !item.product.isService) {
+        final isMaterial = item.product.id.startsWith('rm_');
+        final targetType = isMaterial ? 'material' : 'product';
+        final targetId =
+            isMaterial ? item.product.id.substring(3) : item.product.id;
+        if (shouldConsumeAvailability(daily, now, targetType, targetId)) {
+          await consumeDailyAvailability(
+              targetType, targetId, item.quantity, todayKey);
+          continue;
+        }
         final newStock = (item.product.currentStock - item.quantity);
-        if (item.product.id.startsWith('rm_')) {
-          await materialsCol.doc(item.product.id.substring(3)).update({
+        if (isMaterial) {
+          await materialsCol.doc(targetId).update({
             'currentStock': newStock < 0 ? 0.0 : newStock,
             'updatedAt': FieldValue.serverTimestamp(),
           });
         } else {
-          await productsCol.doc(item.product.id).update({
+          await productsCol.doc(targetId).update({
             'currentStock': newStock < 0 ? 0.0 : newStock,
             'updatedAt': FieldValue.serverTimestamp(),
           });
@@ -445,6 +460,52 @@ class FirestoreInventoryRepository implements InventoryRepository {
   }
 
   // -------------------------------------------------------------
+  // Daily availability
+  // -------------------------------------------------------------
+  @override
+  Stream<List<DailyAvailability>> observeDailyAvailability() {
+    final uid = requireUserId();
+    return _col(uid, 'dailyAvailability')
+        .snapshots()
+        .map((s) => s.docs.map(DailyAvailability.fromSnapshot).toList());
+  }
+
+  @override
+  Future<void> saveDailyAvailability(DailyAvailability entry) async {
+    final uid = requireUserId();
+    final id = entry.id.isEmpty
+        ? DailyAvailability.buildId(entry.dateKey, entry.targetType, entry.targetId)
+        : entry.id;
+    await _col(uid, 'dailyAvailability').doc(id).set(
+          entry.toMap()
+            ..['userId'] = uid
+            ..['remaining'] = entry.available
+            ..['updatedAt'] = FieldValue.serverTimestamp(),
+        );
+  }
+
+  @override
+  Future<void> deleteDailyAvailability(String id) async {
+    final uid = requireUserId();
+    await _col(uid, 'dailyAvailability').doc(id).delete();
+  }
+
+  @override
+  Future<void> consumeDailyAvailability(
+      String targetType, String targetId, double quantity, String dateKey) async {
+    final uid = requireUserId();
+    final id = DailyAvailability.buildId(dateKey, targetType, targetId);
+    final ref = _col(uid, 'dailyAvailability').doc(id);
+    final doc = await ref.get();
+    if (!doc.exists) return;
+    final current = (doc.data()?['remaining'] as num?)?.toDouble() ?? 0;
+    await ref.update({
+      'remaining': consumeRemaining(current, quantity),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  // -------------------------------------------------------------
   // Settings
   // -------------------------------------------------------------
   @override
@@ -480,6 +541,7 @@ class FirestoreInventoryRepository implements InventoryRepository {
     List<Expense> expenses = const [],
     List<RawMaterial> rawMaterials = const [],
     List<ProductionBatch> productionBatches = const [],
+    List<DailyAvailability> dailyAvailability = const [],
     AppSettings? settings,
   }) async {
     final uid = requireUserId();
@@ -530,6 +592,10 @@ class FirestoreInventoryRepository implements InventoryRepository {
     }
     for (final b in productionBatches) {
       put('productionBatches', b.id, b.toMap()..['userId'] = uid);
+      if (ops >= 400) await flush();
+    }
+    for (final d in dailyAvailability) {
+      put('dailyAvailability', d.id, d.toMap()..['userId'] = uid);
       if (ops >= 400) await flush();
     }
     if (settings != null) {

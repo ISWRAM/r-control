@@ -138,3 +138,17 @@ widget usa `ref.listen< T >(provider, (prev, next) { ... })` dentro de
   diálogos. Solo advierte, nunca bloquea.
 - `features/batches/batches_sheet.dart` muestra lotes y permite desechar
   (parcial) desde Materia Prima e Inventario.
+
+## Disponibilidad del día
+
+- `DailyAvailability` (colección `dailyAvailability`, id determinista
+  `dateKey__targetType__targetId`): por fecha y artículo (producto o materia
+  prima vendible) `available` (marcado para venta) y `remaining` (baja con
+  ventas). `util/daily_utils.dart` centraliza fecha/mapa/guard.
+- En `recordSale`, un artículo CON registro del día consume SOLO la
+  disponibilidad (`consumeDailyAvailability`); sin registro conserva el
+  descuento de stock. Devoluciones no restauran `remaining`.
+- POS: etiqueta "Hoy: X" (verde/rojo), guard `canAddToCart` y revalidación
+  en checkout. Pantalla: `features/daily/daily_availability_screen.dart`
+  con fecha, cantidad, "todo el stock" y "Generar a partir de días
+  anteriores". Acceso desde Venta (icono calendario) y Más.

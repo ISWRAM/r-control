@@ -9,6 +9,7 @@ import '../data/inventory_repository.dart';
 import '../data/local_inventory_repository.dart';
 import '../models/app_settings.dart';
 import '../models/client.dart';
+import '../models/daily_availability.dart';
 import '../models/expense.dart';
 import '../models/product.dart';
 import '../models/purchase_order.dart';
@@ -136,6 +137,10 @@ final rawMaterialsProvider = StreamProvider<List<RawMaterial>>(
 
 final productionBatchesProvider = StreamProvider<List<ProductionBatch>>(
   (ref) => _repoStream(ref, (r) => r.observeProductionBatches()),
+);
+
+final dailyAvailabilityProvider = StreamProvider<List<DailyAvailability>>(
+  (ref) => _repoStream(ref, (r) => r.observeDailyAvailability()),
 );
 
 /// Valor mutable simple — reemplaza al StateProvider retirado en Riverpod 3.

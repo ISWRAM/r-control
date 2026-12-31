@@ -1,5 +1,6 @@
 import '../models/app_settings.dart';
 import '../models/client.dart';
+import '../models/daily_availability.dart';
 import '../models/expense.dart';
 import '../models/product.dart';
 import '../models/production_batch.dart';
@@ -29,7 +30,9 @@ abstract class InventoryRepository {
   Future<void> deletePurchaseOrder(String orderId);
 
   Stream<List<Sale>> observeSales();
-  Future<String> recordSale(Sale sale, List<CartItem> cartItems);
+  Future<String> recordSale(
+      Sale sale, List<CartItem> cartItems,
+      {List<DailyAvailability> daily = const []});
   Future<String> recordRefund(Sale refundSale, List<({Product product, double quantity})> returnedItems);
 
   Stream<List<Expense>> observeExpenses();
@@ -62,6 +65,15 @@ abstract class InventoryRepository {
   /// su caducidad.
   Future<void> produceMaterialBatch(
       RawMaterial material, List<RawMaterial> materials, double units);
+
+  /// Disponibilidad diaria: por fecha y artículo (producto o materia prima
+  /// vendible), [available] es lo marcado para venta y [remaining] baja con
+  /// las ventas del día.
+  Stream<List<DailyAvailability>> observeDailyAvailability();
+  Future<void> saveDailyAvailability(DailyAvailability entry);
+  Future<void> deleteDailyAvailability(String id);
+  Future<void> consumeDailyAvailability(
+      String targetType, String targetId, double quantity, String dateKey);
 
   Stream<AppSettings> observeSettings();
   Future<void> saveSettings(AppSettings settings);

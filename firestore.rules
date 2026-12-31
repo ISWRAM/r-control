@@ -121,6 +121,17 @@ service cloud.firestore {
              (!('discardedAt' in data) || data.discardedAt == null || data.discardedAt is timestamp);
     }
 
+    function isValidDailyAvailability(data) {
+      return data.userId is string &&
+             data.dateKey is string && data.dateKey.size() == 10 &&
+             data.targetType is string && (data.targetType == 'product' || data.targetType == 'material') &&
+             data.targetId is string && data.targetId.size() <= 128 &&
+             data.targetName is string && data.targetName.size() <= 150 &&
+             data.unit is string && data.unit.size() <= 20 &&
+             data.available is number && data.available >= 0 &&
+             data.remaining is number && data.remaining >= 0;
+    }
+
     function isValidSettings(data) {
       return data.userId is string &&
              data.businessName is string && data.businessName.size() > 0 && data.businessName.size() <= 150 &&
@@ -269,6 +280,15 @@ service cloud.firestore {
                          request.auth.uid == userId &&
                          request.resource.data.userId == resource.data.userId &&
                          isValidProductionBatch(request.resource.data);
+      }
+
+      match /dailyAvailability/{availabilityId} {
+        allow get, list, delete: if isSignedIn() && request.auth.uid == userId;
+        allow create, update: if isSignedIn() &&
+                                 request.auth.uid == userId &&
+                                 isValidId(availabilityId) &&
+                                 request.resource.data.userId == userId &&
+                                 isValidDailyAvailability(request.resource.data);
       }
 
       match /settings/{settingsId} {

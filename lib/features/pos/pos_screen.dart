@@ -10,7 +10,9 @@ import '../../models/raw_material.dart';
 import '../../models/sale.dart';
 import '../../providers/providers.dart';
 import '../../util/cart_persistence.dart';
+import '../../util/daily_utils.dart';
 import '../../util/success_feedback.dart';
+import '../daily/daily_availability_screen.dart';
 import '../sales/ticket_receipt_dialog.dart';
 import 'barcode_scanner_screen.dart';
 
@@ -152,6 +154,30 @@ class _PosScreenState extends ConsumerState<PosScreen> {
   void dispose() {
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  /// Clave de disponibilidad diaria para un producto de la cuadrícula
+  /// (los materiales vendibles usan su id real bajo 'rm_').
+  static String _dailyKey(Product p) => p.id.startsWith('rm_')
+      ? 'material:${p.id.substring(3)}'
+      : 'product:${p.id}';
+
+  /// Agrega al carrito respetando la disponibilidad del día: si el artículo
+  /// tiene registro para hoy, no se puede exceder el `remaining`.
+  bool _addToCart(Product p, Map<String, double> todayMap) {
+    final remaining = todayMap[_dailyKey(p)];
+    final inCart = ref
+        .read(cartProvider)
+        .where((c) => c.product.id == p.id)
+        .fold<double>(0, (acc, c) => acc + c.quantity);
+    if (!canAddToCart(remaining, inCart)) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(
+              'Solo ${_fmtQty(remaining ?? 0)} disponibles hoy de ${p.name}')));
+      return false;
+    }
+    ref.read(cartProvider.notifier).add(p);
+    return true;
   }
 
   static String _fmtQty(double q) =>
@@ -416,6 +442,21 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     );
 
     if (confirmed != true || !mounted) return;
+
+    // Revalidación final contra la disponibilidad del día.
+    final daily = ref.read(dailyAvailabilityProvider).value ?? const [];
+    final now = DateTime.now();
+    for (final item in cart) {
+      final key = _dailyKey(item.product);
+      final remaining = todayAvailabilityMap(daily, now)[key];
+      if (remaining != null && item.quantity > remaining) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('Solo ${_fmtQty(remaining)} disponibles hoy de '
+                '${item.product.name}')));
+        return;
+      }
+    }
+
     final repo = await ref.read(repositoryProvider.future);
     final amountPaid =
         method == 'EFECTIVO' ? (double.tryParse(paidCtrl.text) ?? total) : total;
@@ -447,7 +488,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       createdAt: Timestamp.now(),
     );
     try {
-      await repo.recordSale(sale, cart);
+      await repo.recordSale(sale, cart, daily: daily);
       ref.read(cartProvider.notifier).clear();
       if (mounted) {
         SuccessFeedback.show(context, message: 'Venta registrada');
@@ -488,6 +529,8 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     ];
     final settings = ref.watch(settingsProvider).value ?? const AppSettings();
     final viewMode = _posViewOverride ?? settings.posViewMode;
+    final daily = ref.watch(dailyAvailabilityProvider).value ?? const [];
+    final todayMap = todayAvailabilityMap(daily, DateTime.now());
     final cart = ref.watch(cartProvider);
     final total = cart.fold<double>(
         0, (acc, i) => acc + i.subtotal * (1 + settings.taxRate / 100));
@@ -531,6 +574,13 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                 ),
               ),
               const SizedBox(width: 4),
+              IconButton(
+                key: const Key('daily_availability_button'),
+                tooltip: 'Disponibilidad del día',
+                icon: const Icon(Icons.calendar_today),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => const DailyAvailabilityScreen())),
+              ),
               IconButton(
                 key: const Key('pos_view_toggle'),
                 tooltip: viewMode == 'grid' ? 'Cambiar a lista' : 'Cambiar a cards',
@@ -602,6 +652,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                         final qty = cart
                             .where((c) => c.product.id == p.id)
                             .fold<double>(0, (acc, c) => acc + c.quantity);
+                        final avail = todayMap[_dailyKey(p)];
                         return Card(
                           margin: const EdgeInsets.symmetric(
                               horizontal: 8, vertical: 2),
@@ -616,8 +667,16 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis),
                             subtitle: Text(
-                                '${p.isService ? 'Servicio' : 'Stock: ${_fmtQty(p.currentStock)} ${p.unit}'}'
-                                '${p.category.isNotEmpty ? ' • ${p.category}' : ''}'),
+                                '${p.isService ? 'Servicio' : avail != null ? 'Hoy: ${_fmtQty(avail)}' : 'Stock: ${_fmtQty(p.currentStock)} ${p.unit}'}'
+                                '${p.category.isNotEmpty ? ' • ${p.category}' : ''}',
+                                style: avail != null
+                                    ? TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: avail <= 0
+                                            ? Colors.red
+                                            : Colors.green.shade700)
+                                    : null),
                             trailing: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -646,8 +705,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                                   ),
                               ],
                             ),
-                            onTap: () =>
-                                ref.read(cartProvider.notifier).add(p),
+                            onTap: () => _addToCart(p, todayMap),
                           ),
                         );
                       },
@@ -667,6 +725,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                     final qty = cart
                         .where((c) => c.product.id == p.id)
                         .fold<double>(0, (acc, c) => acc + c.quantity);
+                    final avail = todayMap[_dailyKey(p)];
                     return Stack(
                       children: [
                         Positioned.fill(
@@ -675,8 +734,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                                 ? Theme.of(ctx).colorScheme.primaryContainer
                                 : null,
                             child: InkWell(
-                              onTap: () =>
-                                  ref.read(cartProvider.notifier).add(p),
+                              onTap: () => _addToCart(p, todayMap),
                               child: Padding(
                                 padding: const EdgeInsets.all(10),
                                 child: Column(
@@ -693,12 +751,18 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                                     Text(
                                       p.isService
                                           ? 'Servicio'
-                                          : 'Stock: ${_fmtQty(p.currentStock)} ${p.unit}',
+                                          : avail != null
+                                              ? 'Hoy: ${_fmtQty(avail)}'
+                                              : 'Stock: ${_fmtQty(p.currentStock)} ${p.unit}',
                                       style: TextStyle(
                                           fontSize: 11,
-                                          color: p.isLowStock
-                                              ? Colors.red
-                                              : null),
+                                          color: avail != null
+                                              ? (avail <= 0
+                                                  ? Colors.red
+                                                  : Colors.green.shade700)
+                                              : (p.isLowStock
+                                                  ? Colors.red
+                                                  : null)),
                                     ),
                                     Text('$cur${p.salePrice.toStringAsFixed(2)}',
                                         style: const TextStyle(fontSize: 12)),
@@ -769,9 +833,8 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                               IconButton(
                                 visualDensity: VisualDensity.compact,
                                 icon: const Icon(Icons.add_circle_outline),
-                                onPressed: () => ref
-                                    .read(cartProvider.notifier)
-                                    .add(item.product),
+                                onPressed: () =>
+                                    _addToCart(item.product, todayMap),
                               ),
                               IconButton(
                                 visualDensity: VisualDensity.compact,

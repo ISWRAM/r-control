@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 
 import '../models/app_settings.dart';
 import '../models/client.dart';
+import '../models/daily_availability.dart';
 import '../models/expense.dart';
 import '../models/product.dart';
 import '../models/production_batch.dart';
@@ -16,6 +17,7 @@ import '../models/raw_material.dart';
 import '../models/sale.dart';
 import '../models/supplier.dart';
 import 'inventory_repository.dart';
+import '../util/daily_utils.dart';
 
 /// Port de LocalInventoryRepository.kt: persiste todo en un solo JSON
 /// con el MISMO formato invenstock_local_data.json de la app Kotlin,
@@ -36,6 +38,7 @@ class LocalInventoryRepository implements InventoryRepository {
   List<Expense> _expenses = [];
   List<RawMaterial> _rawMaterials = [];
   List<ProductionBatch> _productionBatches = [];
+  List<DailyAvailability> _dailyAvailability = [];
   late AppSettings _settings;
 
   final _productsCtrl = StreamController<List<Product>>.broadcast();
@@ -47,6 +50,7 @@ class LocalInventoryRepository implements InventoryRepository {
   final _settingsCtrl = StreamController<AppSettings>.broadcast();
   final _rawMaterialsCtrl = StreamController<List<RawMaterial>>.broadcast();
   final _batchesCtrl = StreamController<List<ProductionBatch>>.broadcast();
+  final _dailyCtrl = StreamController<List<DailyAvailability>>.broadcast();
 
   LocalInventoryRepository({this.localAccountName = 'Comercio Local'}) {
     _settings = AppSettings(
@@ -72,6 +76,7 @@ class LocalInventoryRepository implements InventoryRepository {
     _settingsCtrl.add(_settings);
     _rawMaterialsCtrl.add(List.unmodifiable(_rawMaterials));
     _batchesCtrl.add(List.unmodifiable(_productionBatches));
+    _dailyCtrl.add(List.unmodifiable(_dailyAvailability));
   }
 
   Future<void> _loadFromDisk() async {
@@ -98,6 +103,7 @@ class LocalInventoryRepository implements InventoryRepository {
       _expenses = _jsonList(root['expenses']).map(Expense.fromLocalJson).toList();
       _rawMaterials = _jsonList(root['rawMaterials']).map(RawMaterial.fromLocalJson).toList();
       _productionBatches = _jsonList(root['productionBatches']).map(ProductionBatch.fromLocalJson).toList();
+      _dailyAvailability = _jsonList(root['dailyAvailability']).map(DailyAvailability.fromLocalJson).toList();
       final s = root['settings'];
       if (s is Map<String, dynamic>) {
         _settings = AppSettings.fromLocalJson(s, localAccountName: localAccountName);
@@ -137,6 +143,7 @@ class LocalInventoryRepository implements InventoryRepository {
         'expenses': _expenses.map((e) => e.toLocalJson()).toList(),
         'rawMaterials': _rawMaterials.map((m) => m.toLocalJson()).toList(),
         'productionBatches': _productionBatches.map((b) => b.toLocalJson()).toList(),
+        'dailyAvailability': _dailyAvailability.map((d) => d.toLocalJson()).toList(),
         'settings': _settings.toLocalJson(),
       };
       await _file.writeAsString(const JsonEncoder.withIndent('  ').convert(root));
@@ -303,14 +310,26 @@ class LocalInventoryRepository implements InventoryRepository {
   }
 
   @override
-  Future<String> recordSale(Sale sale, List<CartItem> cartItems) async {
+  Future<String> recordSale(
+      Sale sale, List<CartItem> cartItems,
+      {List<DailyAvailability> daily = const []}) async {
     final id = _uuid.v4();
     _sales.add(sale.copyWith(id: id, userId: 'local_account'));
+    final now = DateTime.now();
+    final todayKey = todayDateKey(now);
     for (final item in cartItems) {
       if (item.product.id.isNotEmpty && !item.product.isService) {
-        if (item.product.id.startsWith('rm_')) {
-          final mId = item.product.id.substring(3);
-          final mIdx = _rawMaterials.indexWhere((m) => m.id == mId);
+        final isMaterial = item.product.id.startsWith('rm_');
+        final targetType = isMaterial ? 'material' : 'product';
+        final targetId =
+            isMaterial ? item.product.id.substring(3) : item.product.id;
+        if (shouldConsumeAvailability(daily, now, targetType, targetId)) {
+          await consumeDailyAvailability(
+              targetType, targetId, item.quantity, todayKey);
+          continue;
+        }
+        if (isMaterial) {
+          final mIdx = _rawMaterials.indexWhere((m) => m.id == targetId);
           if (mIdx >= 0) {
             final newStock = _rawMaterials[mIdx].currentStock - item.quantity;
             _rawMaterials[mIdx] = _rawMaterials[mIdx]
@@ -561,6 +580,52 @@ class LocalInventoryRepository implements InventoryRepository {
       unit: material.unit,
       shelfLifeDays: material.shelfLifeDays,
     );
+    _emitAll();
+    await _persist();
+  }
+
+  // -------------------------------------------------------------
+  // Daily availability
+  // -------------------------------------------------------------
+  @override
+  Stream<List<DailyAvailability>> observeDailyAvailability() async* {
+    yield List.unmodifiable(_dailyAvailability);
+    yield* _dailyCtrl.stream;
+  }
+
+  @override
+  Future<void> saveDailyAvailability(DailyAvailability entry) async {
+    final id = entry.id.isEmpty
+        ? DailyAvailability.buildId(
+            entry.dateKey, entry.targetType, entry.targetId)
+        : entry.id;
+    final item = entry.copyWith(id: id, remaining: entry.available);
+    final idx = _dailyAvailability.indexWhere((d) => d.id == id);
+    if (idx >= 0) {
+      _dailyAvailability[idx] = item;
+    } else {
+      _dailyAvailability.add(item);
+    }
+    _emitAll();
+    await _persist();
+  }
+
+  @override
+  Future<void> deleteDailyAvailability(String id) async {
+    _dailyAvailability.removeWhere((d) => d.id == id);
+    _emitAll();
+    await _persist();
+  }
+
+  @override
+  Future<void> consumeDailyAvailability(
+      String targetType, String targetId, double quantity, String dateKey) async {
+    final id = DailyAvailability.buildId(dateKey, targetType, targetId);
+    final idx = _dailyAvailability.indexWhere((d) => d.id == id);
+    if (idx < 0) return;
+    final d = _dailyAvailability[idx];
+    _dailyAvailability[idx] =
+        d.copyWith(remaining: consumeRemaining(d.remaining, quantity));
     _emitAll();
     await _persist();
   }
