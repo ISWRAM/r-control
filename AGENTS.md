@@ -100,3 +100,24 @@ notificar a los listeners. Para reaccionar a cambios de un provider en un
 widget usa `ref.listen< T >(provider, (prev, next) { ... })` dentro de
 `build` — el callback corre fuera del ciclo de construcción. Así consume
 `prefilledBarcodeProvider` el editor de producto en InventoryScreen.
+
+## Materia prima y recetas
+
+- `RawMaterial` (colección `rawMaterials`): stock en unidad base (pza/g/ml),
+  `unitCost` = última compra (totalCost/quantity), `barcode` opcional y
+  `availableForSale`/`salePrice` para venderla directo en el POS con id `rm_`.
+- `Product.recipe` = `[{materialId, quantity}]` (cantidad por unidad).
+  `Product.madeToOrder` (bool) hace opcionales stock/mínimo y desactiva la
+  alerta de bajo stock; la producción sigue siendo manual (no se descuentan
+  ingredientes al vender). `product.isLowStock` ignora madeToOrder.
+- `util/recipe_utils.dart` centraliza `recipeCost()` y `recipeIssues()`
+  (material eliminado / cantidad inválida / stock insuficiente) — usadas por
+  el editor y por Producir lote para bloquear la confirmación.
+
+## Ajustes que se sincronizan por cuenta
+
+- `AppSettings.posViewMode` ('grid'|'list') guarda la vista del POS.
+- `AppSettings.themePrimaryColor/themeSecondaryColor` (ARGB int; 0 = por
+  defecto indigo). `util/app_theme.dart` construye el tema; la paleta del
+  logo se extrae con `palette_generator` en el editor del comercio.
+- Tests unitarios en `test/` (`flutter test`): modelos, recetas y tema.

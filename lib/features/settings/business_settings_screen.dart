@@ -1,9 +1,12 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:palette_generator/palette_generator.dart';
 
 import '../../models/app_settings.dart';
 import '../../providers/providers.dart';
+import '../../util/app_sheet.dart';
+import '../../util/app_theme.dart';
 import '../../util/legal_validation.dart';
 import '../../util/logo_utils.dart';
 
@@ -31,6 +34,10 @@ class _BusinessSettingsScreenState
   late String _country;
   late String _logoBase64;
   bool _saving = false;
+  int _primaryColor = 0;
+  int _secondaryColor = 0;
+  int _colorTarget = 0; // 0 = primario, 1 = acento
+  List<Color> _extractedColors = [];
 
   FiscalCountry get _fiscal => FiscalCountry.fromCode(_country);
 
@@ -49,6 +56,8 @@ class _BusinessSettingsScreenState
     _footer = TextEditingController(text: s.ticketFooter);
     _country = s.countryFiscalRegime;
     _logoBase64 = s.logoBase64;
+    _primaryColor = s.themePrimaryColor;
+    _secondaryColor = s.themeSecondaryColor;
     // Refresco en vivo para la vista previa del ticket.
     for (final c in [
       _name, _taxId, _address, _phone, _postal, _currency, _header, _footer,
@@ -108,6 +117,140 @@ class _BusinessSettingsScreenState
       return;
     }
     setState(() => _logoBase64 = b64);
+    await _extractPalette();
+  }
+
+  /// Extrae la paleta del logo y propone primario (dominante) y acento
+  /// (vibrante) solo si el usuario aún no eligió colores.
+  Future<void> _extractPalette() async {
+    final bytes = LogoUtils.decodeBase64(_logoBase64);
+    if (bytes == null) return;
+    try {
+      final gen = await PaletteGenerator.fromImageProvider(
+        MemoryImage(bytes),
+        size: const Size(120, 120),
+      );
+      final colors = <Color?>[
+        gen.dominantColor?.color,
+        gen.vibrantColor?.color,
+        gen.lightVibrantColor?.color,
+        gen.mutedColor?.color,
+        gen.darkMutedColor?.color,
+      ].whereType<Color>().where((c) => c.a == 1.0).toList();
+      if (!mounted || colors.isEmpty) return;
+      setState(() {
+        _extractedColors = colors;
+        if (_primaryColor == 0 && gen.dominantColor != null) {
+          _primaryColor = gen.dominantColor!.color.toARGB32();
+        }
+        if (_secondaryColor == 0 && gen.vibrantColor != null) {
+          _secondaryColor = gen.vibrantColor!.color.toARGB32();
+        }
+      });
+    } catch (_) {
+      // Paleta no disponible: se ignora y se usan los colores actuales.
+    }
+  }
+
+  int _targetColor() => _colorTarget == 0 ? _primaryColor : _secondaryColor;
+
+  void _setTargetColor(int argb) {
+    setState(() {
+      if (_colorTarget == 0) {
+        _primaryColor = argb;
+      } else {
+        _secondaryColor = argb;
+      }
+    });
+  }
+
+  /// Selector manual de color: swatches del logo o captura hexadecimal.
+  Future<void> _editColor() async {
+    final hexCtrl = TextEditingController(text: colorToHex(_targetColor()));
+    final saved = await showAppSheet<bool>(
+      context: context,
+      title: _colorTarget == 0 ? 'Color primario' : 'Color de acento',
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) {
+          final current = _targetColor();
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: Color(current),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: Colors.black26),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      controller: hexCtrl,
+                      decoration: const InputDecoration(
+                          labelText: 'Hexadecimal (#RRGGBB)',
+                          isDense: true),
+                      onChanged: (v) {
+                        final parsed = colorFromHex(v);
+                        if (parsed != null) {
+                          setState(() => _setTargetColor(parsed));
+                        }
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (_extractedColors.isNotEmpty) ...[
+                const Text('Colores del logo:',
+                    style: TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final c in _extractedColors)
+                      GestureDetector(
+                        onTap: () {
+                          setState(() {
+                            _setTargetColor(c.toARGB32());
+                            hexCtrl.text = colorToHex(c.toARGB32());
+                          });
+                        },
+                        child: Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: c,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                                color: _targetColor() == c.toARGB32()
+                                    ? Colors.black
+                                    : Colors.black26,
+                                width: _targetColor() == c.toARGB32() ? 2 : 1),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          );
+        },
+      ),
+      actionsBuilder: (ctx) => [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Aplicar')),
+      ],
+    );
+    if (saved == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Color actualizado en la vista previa')));
+    }
   }
 
   Future<void> _save() async {
@@ -143,6 +286,8 @@ class _BusinessSettingsScreenState
         ticketFooter: _footer.text,
         countryFiscalRegime: _country,
         logoBase64: _logoBase64,
+        themePrimaryColor: _primaryColor,
+        themeSecondaryColor: _secondaryColor,
       ));
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -239,10 +384,101 @@ class _BusinessSettingsScreenState
                       ])
                         ActionChip(
                           label: Text(label),
-                          onPressed: () => setState(() =>
-                              _logoBase64 =
-                                  LogoUtils.generatePresetLogoBase64(code)),
+                          onPressed: () {
+                            setState(() => _logoBase64 =
+                                LogoUtils.generatePresetLogoBase64(code));
+                            _extractPalette();
+                          },
                         ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          // --- Colores del tema (extraídos del logo o manuales) ---
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Colores del tema',
+                      style: TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 4),
+                  const Text(
+                      'Se aplican a toda la app. Extrae la paleta del logo o elige manualmente.',
+                      style: TextStyle(fontSize: 11)),
+                  const SizedBox(height: 10),
+                  SegmentedButton<int>(
+                    segments: const [
+                      ButtonSegment(value: 0, label: Text('Primario')),
+                      ButtonSegment(value: 1, label: Text('Acento')),
+                    ],
+                    selected: {_colorTarget},
+                    onSelectionChanged: (s) =>
+                        setState(() => _colorTarget = s.first),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      GestureDetector(
+                        key: Key(_colorTarget == 0
+                            ? 'theme_primary_preview'
+                            : 'theme_secondary_preview'),
+                        onTap: _editColor,
+                        child: Container(
+                          width: 52,
+                          height: 52,
+                          decoration: BoxDecoration(
+                            color: Color(_targetColor() == 0
+                                ? (_colorTarget == 0
+                                    ? Colors.indigo.toARGB32()
+                                    : 0xFF03DAC6)
+                                : _targetColor()),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: Colors.black26),
+                          ),
+                          child: const Icon(Icons.colorize,
+                              color: Colors.white, size: 22),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          _targetColor() == 0
+                              ? 'Color predeterminado'
+                              : colorToHex(_targetColor()),
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      OutlinedButton(
+                        key: const Key('edit_theme_color_button'),
+                        onPressed: _editColor,
+                        child: const Text('Elegir color'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.palette_outlined, size: 16),
+                        label: const Text('Extraer del logo'),
+                        onPressed: _logoBase64.isEmpty
+                            ? null
+                            : _extractPalette,
+                      ),
+                      TextButton(
+                        onPressed: () => setState(() {
+                          _primaryColor = 0;
+                          _secondaryColor = 0;
+                          _extractedColors = [];
+                        }),
+                        child: const Text('Restablecer colores'),
+                      ),
                     ],
                   ),
                 ],

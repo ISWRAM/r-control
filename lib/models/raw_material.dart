@@ -13,6 +13,7 @@ class RawMaterial {
   final double currentStock;
   final double unitCost;
   final String supplierName;
+  final String barcode;
   final bool availableForSale;
   final double salePrice;
   final Timestamp? createdAt;
@@ -26,6 +27,7 @@ class RawMaterial {
     this.currentStock = 0.0,
     this.unitCost = 0.0,
     this.supplierName = '',
+    this.barcode = '',
     this.availableForSale = false,
     this.salePrice = 0.0,
     this.createdAt,
@@ -44,6 +46,7 @@ class RawMaterial {
       currentStock: (d['currentStock'] as num?)?.toDouble() ?? 0.0,
       unitCost: (d['unitCost'] as num?)?.toDouble() ?? 0.0,
       supplierName: d['supplierName'] as String? ?? '',
+      barcode: d['barcode'] as String? ?? '',
       availableForSale: d['availableForSale'] as bool? ?? false,
       salePrice: (d['salePrice'] as num?)?.toDouble() ?? 0.0,
       createdAt: d['createdAt'] as Timestamp?,
@@ -59,6 +62,7 @@ class RawMaterial {
         currentStock: (d['currentStock'] as num?)?.toDouble() ?? 0.0,
         unitCost: (d['unitCost'] as num?)?.toDouble() ?? 0.0,
         supplierName: d['supplierName'] as String? ?? '',
+        barcode: d['barcode'] as String? ?? '',
         availableForSale: d['availableForSale'] as bool? ?? false,
         salePrice: (d['salePrice'] as num?)?.toDouble() ?? 0.0,
       );
@@ -70,6 +74,7 @@ class RawMaterial {
         'currentStock': currentStock,
         'unitCost': unitCost,
         if (supplierName.isNotEmpty) 'supplierName': supplierName,
+        if (barcode.isNotEmpty) 'barcode': barcode,
         'availableForSale': availableForSale,
         if (salePrice > 0) 'salePrice': salePrice,
       };
@@ -81,6 +86,7 @@ class RawMaterial {
         'currentStock': currentStock,
         'unitCost': unitCost,
         'supplierName': supplierName,
+        'barcode': barcode,
         'availableForSale': availableForSale,
         'salePrice': salePrice,
       };
@@ -92,6 +98,7 @@ class RawMaterial {
     double? currentStock,
     double? unitCost,
     String? supplierName,
+    String? barcode,
     bool? availableForSale,
     double? salePrice,
   }) =>
@@ -103,6 +110,7 @@ class RawMaterial {
         currentStock: currentStock ?? this.currentStock,
         unitCost: unitCost ?? this.unitCost,
         supplierName: supplierName ?? this.supplierName,
+        barcode: barcode ?? this.barcode,
         availableForSale: availableForSale ?? this.availableForSale,
         salePrice: salePrice ?? this.salePrice,
         createdAt: createdAt,

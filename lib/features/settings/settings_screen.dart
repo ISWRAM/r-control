@@ -204,6 +204,7 @@ class SettingsScreen extends ConsumerWidget {
         purchaseOrders: await repo.observePurchaseOrders().first,
         sales: await repo.observeSales().first,
         expenses: await repo.observeExpenses().first,
+        rawMaterials: await repo.observeRawMaterials().first,
         settings: await repo.observeSettings().first,
       );
       await ref.read(localAccountProvider.notifier).clear();

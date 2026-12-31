@@ -364,6 +364,7 @@ class FirestoreInventoryRepository implements InventoryRepository {
     List<PurchaseOrder> purchaseOrders = const [],
     List<Sale> sales = const [],
     List<Expense> expenses = const [],
+    List<RawMaterial> rawMaterials = const [],
     AppSettings? settings,
   }) async {
     final uid = requireUserId();
@@ -406,6 +407,10 @@ class FirestoreInventoryRepository implements InventoryRepository {
     }
     for (final e in expenses) {
       put('expenses', e.id, e.toMap()..['userId'] = uid);
+      if (ops >= 400) await flush();
+    }
+    for (final m in rawMaterials) {
+      put('rawMaterials', m.id, m.toMap()..['userId'] = uid);
       if (ops >= 400) await flush();
     }
     if (settings != null) {

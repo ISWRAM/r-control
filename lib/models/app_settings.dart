@@ -18,6 +18,9 @@ class AppSettings {
   final String postalCode;
   final bool legalTermsAccepted;
   final String legalTermsAcceptedAt;
+  final String posViewMode;
+  final int themePrimaryColor;
+  final int themeSecondaryColor;
   final Timestamp? updatedAt;
 
   const AppSettings({
@@ -37,6 +40,9 @@ class AppSettings {
     this.postalCode = '06000',
     this.legalTermsAccepted = false,
     this.legalTermsAcceptedAt = '',
+    this.posViewMode = 'grid',
+    this.themePrimaryColor = 0,
+    this.themeSecondaryColor = 0,
     this.updatedAt,
   });
 
@@ -59,6 +65,9 @@ class AppSettings {
       postalCode: d['postalCode'] as String? ?? '',
       legalTermsAccepted: d['legalTermsAccepted'] as bool? ?? false,
       legalTermsAcceptedAt: d['legalTermsAcceptedAt'] as String? ?? '',
+      posViewMode: d['posViewMode'] as String? ?? 'grid',
+      themePrimaryColor: (d['themePrimaryColor'] as num?)?.toInt() ?? 0,
+      themeSecondaryColor: (d['themeSecondaryColor'] as num?)?.toInt() ?? 0,
       updatedAt: d['updatedAt'] as Timestamp?,
     );
   }
@@ -79,6 +88,9 @@ class AppSettings {
         postalCode: d['postalCode'] as String? ?? '06000',
         legalTermsAccepted: d['legalTermsAccepted'] as bool? ?? false,
         legalTermsAcceptedAt: d['legalTermsAcceptedAt'] as String? ?? '',
+        posViewMode: d['posViewMode'] as String? ?? 'grid',
+        themePrimaryColor: (d['themePrimaryColor'] as num?)?.toInt() ?? 0,
+        themeSecondaryColor: (d['themeSecondaryColor'] as num?)?.toInt() ?? 0,
       );
 
   Map<String, dynamic> toMap() {
@@ -99,6 +111,9 @@ class AppSettings {
     if (logoBase64.isNotEmpty) m['logoBase64'] = logoBase64;
     if (postalCode.isNotEmpty) m['postalCode'] = postalCode;
     if (legalTermsAcceptedAt.isNotEmpty) m['legalTermsAcceptedAt'] = legalTermsAcceptedAt;
+    m['posViewMode'] = posViewMode;
+    if (themePrimaryColor != 0) m['themePrimaryColor'] = themePrimaryColor;
+    if (themeSecondaryColor != 0) m['themeSecondaryColor'] = themeSecondaryColor;
     return m;
   }
 
@@ -116,6 +131,9 @@ class AppSettings {
         'postalCode': postalCode,
         'legalTermsAccepted': legalTermsAccepted,
         'legalTermsAcceptedAt': legalTermsAcceptedAt,
+        'posViewMode': posViewMode,
+        'themePrimaryColor': themePrimaryColor,
+        'themeSecondaryColor': themeSecondaryColor,
       };
 
   AppSettings copyWith({
@@ -134,6 +152,9 @@ class AppSettings {
     String? postalCode,
     bool? legalTermsAccepted,
     String? legalTermsAcceptedAt,
+    String? posViewMode,
+    int? themePrimaryColor,
+    int? themeSecondaryColor,
     Timestamp? updatedAt,
   }) =>
       AppSettings(
@@ -153,6 +174,10 @@ class AppSettings {
         postalCode: postalCode ?? this.postalCode,
         legalTermsAccepted: legalTermsAccepted ?? this.legalTermsAccepted,
         legalTermsAcceptedAt: legalTermsAcceptedAt ?? this.legalTermsAcceptedAt,
+        posViewMode: posViewMode ?? this.posViewMode,
+        themePrimaryColor: themePrimaryColor ?? this.themePrimaryColor,
+        themeSecondaryColor:
+            themeSecondaryColor ?? this.themeSecondaryColor,
         updatedAt: updatedAt ?? this.updatedAt,
       );
 }

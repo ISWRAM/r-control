@@ -20,6 +20,7 @@ class Product {
   final String estimatedDuration;
   final String warrantyText;
   final List<RecipeItem> recipe;
+  final bool madeToOrder;
   final Timestamp? createdAt;
   final Timestamp? updatedAt;
 
@@ -39,11 +40,12 @@ class Product {
     this.estimatedDuration = '',
     this.warrantyText = '',
     this.recipe = const [],
+    this.madeToOrder = false,
     this.createdAt,
     this.updatedAt,
   });
 
-  bool get isLowStock => !isService && currentStock <= minStock;
+  bool get isLowStock => !isService && !madeToOrder && currentStock <= minStock;
 
   /// Espejo de DocumentSnapshot.toProduct() en Kotlin (mapeo explícito).
   factory Product.fromSnapshot(DocumentSnapshot<Map<String, dynamic>> doc) {
@@ -66,6 +68,7 @@ class Product {
       recipe: (d['recipe'] as List<dynamic>? ?? const [])
           .map((e) => RecipeItem.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList(),
+      madeToOrder: d['madeToOrder'] as bool? ?? false,
       createdAt: d['createdAt'] as Timestamp?,
       updatedAt: d['updatedAt'] as Timestamp?,
     );
@@ -90,6 +93,7 @@ class Product {
         recipe: (d['recipe'] as List<dynamic>? ?? const [])
             .map((e) => RecipeItem.fromJson(Map<String, dynamic>.from(e as Map)))
             .toList(),
+        madeToOrder: d['madeToOrder'] as bool? ?? false,
       );
 
   Map<String, dynamic> toMap() {
@@ -109,6 +113,7 @@ class Product {
     if (estimatedDuration.isNotEmpty) m['estimatedDuration'] = estimatedDuration;
     if (warrantyText.isNotEmpty) m['warrantyText'] = warrantyText;
     if (recipe.isNotEmpty) m['recipe'] = recipe.map((e) => e.toJson()).toList();
+    if (madeToOrder) m['madeToOrder'] = true;
     return m;
   }
 
@@ -128,6 +133,7 @@ class Product {
         'estimatedDuration': estimatedDuration,
         'warrantyText': warrantyText,
         'recipe': recipe.map((e) => e.toJson()).toList(),
+        'madeToOrder': madeToOrder,
       };
 
   Product copyWith({
@@ -146,6 +152,7 @@ class Product {
     String? estimatedDuration,
     String? warrantyText,
     List<RecipeItem>? recipe,
+    bool? madeToOrder,
     Timestamp? createdAt,
     Timestamp? updatedAt,
   }) =>
@@ -165,6 +172,7 @@ class Product {
         estimatedDuration: estimatedDuration ?? this.estimatedDuration,
         warrantyText: warrantyText ?? this.warrantyText,
         recipe: recipe ?? this.recipe,
+        madeToOrder: madeToOrder ?? this.madeToOrder,
         createdAt: createdAt ?? this.createdAt,
         updatedAt: updatedAt ?? this.updatedAt,
       );

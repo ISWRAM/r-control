@@ -7,17 +7,20 @@ import 'features/more/more_menu_screen.dart';
 import 'features/pos/pos_screen.dart';
 import 'features/sales/sales_history_screen.dart';
 import 'features/settings/settings_screen.dart';
+import 'models/app_settings.dart';
 import 'providers/providers.dart';
+import 'util/app_theme.dart';
 
-class InPosApp extends StatelessWidget {
+class InPosApp extends ConsumerWidget {
   const InPosApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(settingsProvider).value ?? const AppSettings();
     return MaterialApp(
       title: 'InPos',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
+      theme: buildAppTheme(settings),
       home: const _SessionGate(),
     );
   }

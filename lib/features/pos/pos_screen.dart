@@ -128,6 +128,25 @@ class _PosScreenState extends ConsumerState<PosScreen> {
   String? _unregisteredCode;
   final _searchCtrl = TextEditingController();
   bool _checkoutOpen = false;
+  String? _posViewOverride;
+
+  /// Alterna cards/lista y guarda la preferencia en settings (Firestore o
+  /// JSON local). Optimista: revierte si la escritura falla.
+  Future<void> _setPosView(String mode) async {
+    if (_posViewOverride == mode) return;
+    setState(() => _posViewOverride = mode);
+    try {
+      final repo = await ref.read(repositoryProvider.future);
+      final current = ref.read(settingsProvider).value ?? const AppSettings();
+      await repo.saveSettings(current.copyWith(posViewMode: mode));
+    } catch (_) {
+      if (mounted) {
+        setState(() => _posViewOverride = null);
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('No se pudo guardar la preferencia')));
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -468,6 +487,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
         ),
     ];
     final settings = ref.watch(settingsProvider).value ?? const AppSettings();
+    final viewMode = _posViewOverride ?? settings.posViewMode;
     final cart = ref.watch(cartProvider);
     final total = cart.fold<double>(
         0, (acc, i) => acc + i.subtotal * (1 + settings.taxRate / 100));
@@ -491,20 +511,34 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-          child: TextField(
-            controller: _searchCtrl,
-            decoration: InputDecoration(
-              hintText: 'Buscar o escanear producto',
-              prefixIcon: const Icon(Icons.search),
-              isDense: true,
-              border: const OutlineInputBorder(),
-              suffixIcon: IconButton(
-                key: const Key('open_scanner_button'),
-                icon: const Icon(Icons.qr_code_scanner),
-                onPressed: _scan,
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _searchCtrl,
+                  decoration: InputDecoration(
+                    hintText: 'Buscar o escanear producto',
+                    prefixIcon: const Icon(Icons.search),
+                    isDense: true,
+                    border: const OutlineInputBorder(),
+                    suffixIcon: IconButton(
+                      key: const Key('open_scanner_button'),
+                      icon: const Icon(Icons.qr_code_scanner),
+                      onPressed: _scan,
+                    ),
+                  ),
+                  onChanged: (v) => setState(() => _search = v),
+                ),
               ),
-            ),
-            onChanged: (v) => setState(() => _search = v),
+              const SizedBox(width: 4),
+              IconButton(
+                key: const Key('pos_view_toggle'),
+                tooltip: viewMode == 'grid' ? 'Cambiar a lista' : 'Cambiar a cards',
+                icon: Icon(viewMode == 'grid' ? Icons.view_list : Icons.grid_view),
+                onPressed: () =>
+                    _setPosView(viewMode == 'grid' ? 'list' : 'grid'),
+              ),
+            ],
           ),
         ),
         if (_unregisteredCode != null)
@@ -559,7 +593,66 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                   child: products.isEmpty
                       ? const Text('Sin productos. Regístralos en Inventario.')
                       : const Text('Sin coincidencias'))
-              : GridView.builder(
+              : viewMode == 'list'
+                  ? ListView.builder(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      itemCount: list.length,
+                      itemBuilder: (ctx, i) {
+                        final p = list[i];
+                        final qty = cart
+                            .where((c) => c.product.id == p.id)
+                            .fold<double>(0, (acc, c) => acc + c.quantity);
+                        return Card(
+                          margin: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 2),
+                          color: qty > 0
+                              ? Theme.of(ctx).colorScheme.primaryContainer
+                              : null,
+                          child: ListTile(
+                            leading: Icon(p.isService
+                                ? Icons.build
+                                : Icons.inventory_2),
+                            title: Text(p.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis),
+                            subtitle: Text(
+                                '${p.isService ? 'Servicio' : 'Stock: ${_fmtQty(p.currentStock)} ${p.unit}'}'
+                                '${p.category.isNotEmpty ? ' • ${p.category}' : ''}'),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text('$cur${p.salePrice.toStringAsFixed(2)}',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.bold)),
+                                if (qty > 0)
+                                  Container(
+                                    margin: const EdgeInsets.only(left: 8),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color:
+                                          Theme.of(ctx).colorScheme.primary,
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Text(
+                                      _fmtQty(qty),
+                                      style: TextStyle(
+                                          color: Theme.of(ctx)
+                                              .colorScheme
+                                              .onPrimary,
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 12),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            onTap: () =>
+                                ref.read(cartProvider.notifier).add(p),
+                          ),
+                        );
+                      },
+                    )
+                  : GridView.builder(
                   padding: const EdgeInsets.all(12),
                   gridDelegate:
                       const SliverGridDelegateWithMaxCrossAxisExtent(
