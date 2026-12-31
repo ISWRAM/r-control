@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/product.dart';
 import '../../providers/providers.dart';
+import '../../util/app_sheet.dart';
 import '../../util/csv_export.dart';
 import '../pos/barcode_scanner_screen.dart';
 import '../pos/pos_screen.dart' show prefilledBarcodeProvider;
@@ -46,21 +47,19 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
         _searchCtrl.text = code;
       });
     } else {
-      final register = await showDialog<bool>(
+      final register = await showAppSheet<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Código no registrado'),
-          content: Text('El código $code no existe en el inventario. '
-              '¿Registrar un producto nuevo?'),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Cancelar')),
-            FilledButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Registrar')),
-          ],
-        ),
+        title: 'Código no registrado',
+        builder: (ctx) => Text('El código $code no existe en el inventario. '
+            '¿Registrar un producto nuevo?'),
+        actionsBuilder: (ctx) => [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Registrar')),
+        ],
       );
       if (register == true && mounted) {
         // Si el código no existe y hay búsqueda activa, limpia para que el
@@ -103,17 +102,19 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
     final suppliers = ref.read(suppliersProvider).value ?? const [];
     String? supplierId = existing?.supplierId.isNotEmpty == true ? existing!.supplierId : null;
 
-    final saved = await showDialog<bool>(
+    final saved = await showAppSheet<bool>(
       context: context,
+      title: duplicate
+          ? 'Duplicar producto'
+          : existing == null
+              ? (isService ? 'Nuevo servicio' : 'Nuevo producto')
+              : (isService ? 'Editar servicio' : 'Editar producto'),
+      actionsBuilder: (ctx) => [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Guardar')),
+      ],
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setState) => AlertDialog(
-          title: Text(duplicate
-              ? 'Duplicar producto'
-              : existing == null
-                  ? (isService ? 'Nuevo servicio' : 'Nuevo producto')
-                  : (isService ? 'Editar servicio' : 'Editar producto')),
-          content: SingleChildScrollView(
-            child: Column(
+        builder: (ctx, setState) => Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Nombre')),
@@ -200,12 +201,6 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
                   TextField(controller: warrantyCtrl, decoration: const InputDecoration(labelText: 'Garantía')),
                 ],
               ],
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Guardar')),
-          ],
         ),
       ),
     );
@@ -399,19 +394,17 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
   }
 
   Future<void> _confirmDelete(Product p) async {
-    final ok = await showDialog<bool>(
+    final ok = await showAppSheet<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Eliminar'),
-        content: Text("¿Eliminar '${p.name}'?"),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-          FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: Colors.red),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Eliminar')),
-        ],
-      ),
+      title: 'Eliminar',
+      builder: (ctx) => Text("¿Eliminar '${p.name}'?"),
+      actionsBuilder: (ctx) => [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+        FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Eliminar')),
+      ],
     );
     if (ok == true) {
       final repo = await ref.read(repositoryProvider.future);

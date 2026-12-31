@@ -11,6 +11,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../data/firestore_inventory_repository.dart';
 import '../../data/local_inventory_repository.dart';
 import '../../providers/providers.dart';
+import '../../util/app_sheet.dart';
 import '../../util/csv_export.dart';
 import '../../util/demo_data.dart';
 import '../auth/google_auth.dart';
@@ -50,19 +51,17 @@ class SettingsScreen extends ConsumerWidget {
     String label,
     Future<void> Function(dynamic repo) action,
   ) async {
-    final ok = await showDialog<bool>(
+    final ok = await showAppSheet<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Confirmar borrado'),
-        content: Text('Se eliminarán todos los $label. ¿Continuar?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-          FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: Colors.red),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Borrar')),
-        ],
-      ),
+      title: 'Confirmar borrado',
+      builder: (ctx) => Text('Se eliminarán todos los $label. ¿Continuar?'),
+      actionsBuilder: (ctx) => [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+        FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Borrar')),
+      ],
     );
     if (ok != true || !context.mounted) return;
     final repo = await ref.read(repositoryProvider.future);
@@ -81,18 +80,16 @@ class SettingsScreen extends ConsumerWidget {
   }
 
   Future<void> _seedDemo(BuildContext context, WidgetRef ref) async {
-    final ok = await showDialog<bool>(
+    final ok = await showAppSheet<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Catálogo de demostración'),
-        content: const Text(
-            'Se agregarán productos de muestra con códigos comerciales, '
-            'proveedores y un cliente frecuente para probar el POS.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Cargar')),
-        ],
-      ),
+      title: 'Catálogo de demostración',
+      builder: (ctx) => const Text(
+          'Se agregarán productos de muestra con códigos comerciales, '
+          'proveedores y un cliente frecuente para probar el POS.'),
+      actionsBuilder: (ctx) => [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Cargar')),
+      ],
     );
     if (ok != true || !context.mounted) return;
     try {
@@ -138,22 +135,20 @@ class SettingsScreen extends ConsumerWidget {
     );
     if (files.isEmpty || !context.mounted) return;
     // Confirmación: restaurar reemplaza los datos actuales del dispositivo.
-    final ok = await showDialog<bool>(
+    final ok = await showAppSheet<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Restaurar respaldo'),
-        content: const Text(
-            'Se reemplazarán los datos actuales (productos, clientes, ventas '
-            'y configuración) con el contenido del archivo seleccionado. '
-            '¿Continuar?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-          FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: Colors.red),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Restaurar')),
-        ],
-      ),
+      title: 'Restaurar respaldo',
+      builder: (ctx) => const Text(
+          'Se reemplazarán los datos actuales (productos, clientes, ventas '
+          'y configuración) con el contenido del archivo seleccionado. '
+          '¿Continuar?'),
+      actionsBuilder: (ctx) => [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+        FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Restaurar')),
+      ],
     );
     if (ok != true || !context.mounted) return;
     try {
@@ -174,18 +169,16 @@ class SettingsScreen extends ConsumerWidget {
   /// Migra la cuenta local a la nube: sign-in Google + copia de todas las
   /// colecciones preservando IDs (no toca stock ni folios).
   Future<void> _migrateToCloud(BuildContext context, WidgetRef ref) async {
-    final ok = await showDialog<bool>(
+    final ok = await showAppSheet<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Subir a la nube'),
-        content: const Text(
-            'Se iniciará sesión con Google y se copiarán todos los datos '
-            'locales a tu cuenta. Los datos seguirán también en este dispositivo.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Continuar')),
-        ],
-      ),
+      title: 'Subir a la nube',
+      builder: (ctx) => const Text(
+          'Se iniciará sesión con Google y se copiarán todos los datos '
+          'locales a tu cuenta. Los datos seguirán también en este dispositivo.'),
+      actionsBuilder: (ctx) => [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Continuar')),
+      ],
     );
     if (ok != true || !context.mounted) return;
     final repo = await ref.read(repositoryProvider.future);

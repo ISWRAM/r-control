@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/purchase_order.dart';
 import '../../providers/providers.dart';
+import '../../util/app_sheet.dart';
 
 const _statuses = ['PENDIENTE', 'RECIBIDO', 'CANCELADO'];
 
@@ -18,13 +19,11 @@ class PurchaseOrdersScreen extends ConsumerWidget {
     String? supplierId = existing?.supplierId.isNotEmpty == true ? existing!.supplierId : null;
     String status = existing?.status ?? 'PENDIENTE';
 
-    final saved = await showDialog<bool>(
+    final saved = await showAppSheet<bool>(
       context: context,
+      title: existing == null ? 'Nueva orden' : 'Editar orden',
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setState) => AlertDialog(
-          title: Text(existing == null ? 'Nueva orden' : 'Editar orden'),
-          content: SingleChildScrollView(
-            child: Column(
+        builder: (ctx, setState) => Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 DropdownButtonFormField<String>(
@@ -46,14 +45,12 @@ class PurchaseOrdersScreen extends ConsumerWidget {
                   onChanged: (v) => setState(() => status = v ?? 'PENDIENTE'),
                 ),
               ],
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Guardar')),
-          ],
         ),
       ),
+      actionsBuilder: (ctx) => [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Guardar')),
+      ],
     );
 
     if (saved != true || !context.mounted) return;

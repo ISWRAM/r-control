@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 
 import '../../models/expense.dart';
 import '../../providers/providers.dart';
+import '../../util/app_sheet.dart';
 
 const _categories = ['SERVICIOS', 'ALQUILER', 'NOMINA', 'MANTENIMIENTO', 'COMPRA_STOCK', 'OTROS'];
 
@@ -17,12 +18,11 @@ class ExpensesScreen extends ConsumerWidget {
         text: existing != null ? existing.amount.toStringAsFixed(2) : '');
     String category = existing?.category ?? 'OTROS';
 
-    final saved = await showDialog<bool>(
+    final saved = await showAppSheet<bool>(
       context: context,
+      title: existing == null ? 'Nuevo gasto' : 'Editar gasto',
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setState) => AlertDialog(
-          title: Text(existing == null ? 'Nuevo gasto' : 'Editar gasto'),
-          content: Column(
+        builder: (ctx, setState) => Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Concepto')),
@@ -38,13 +38,12 @@ class ExpensesScreen extends ConsumerWidget {
                 onChanged: (v) => setState(() => category = v ?? 'OTROS'),
               ),
             ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Guardar')),
-          ],
         ),
       ),
+      actionsBuilder: (ctx) => [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Guardar')),
+      ],
     );
 
     if (saved != true || !context.mounted) return;

@@ -15,6 +15,7 @@ import '../../models/sale.dart';
 import '../../printing/printer_config.dart';
 import '../../printing/printer_transport.dart';
 import '../../printing/ticket_print_builder.dart';
+import '../../util/app_sheet.dart';
 import '../../util/logo_utils.dart';
 import '../../util/ticket_formatter.dart';
 
@@ -29,10 +30,18 @@ Future<void> showTicketReceiptDialog(
   AppSettings settings, {
   VoidCallback? onRequestReturn,
 }) {
-  return showDialog(
+  return showModalBottomSheet(
     context: context,
-    builder: (ctx) => _TicketReceiptDialog(
-        sale: sale, settings: settings, onRequestReturn: onRequestReturn),
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (ctx) => SafeArea(
+      child: ConstrainedBox(
+        constraints:
+            BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.9),
+        child: _TicketReceiptDialog(
+            sale: sale, settings: settings, onRequestReturn: onRequestReturn),
+      ),
+    ),
   );
 }
 
@@ -143,32 +152,29 @@ class _TicketReceiptDialogState extends State<_TicketReceiptDialog> {
   }
 
   void _showShareOptions() {
-    showDialog(
+    showAppSheet(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Compartir ticket',
-            style: TextStyle(fontWeight: FontWeight.bold)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Elige el formato para enviar el ticket ${widget.sale.invoiceNumber}.',
-                style: const TextStyle(fontSize: 12)),
-            const SizedBox(height: 12),
-            _shareOption(ctx, Icons.chat, 'Texto plano (WhatsApp)', _shareText),
-            const SizedBox(height: 8),
-            _shareOption(ctx, Icons.picture_as_pdf, 'Documento PDF', _sharePdf),
-            const SizedBox(height: 8),
-            _shareOption(ctx, Icons.image, 'Imagen (PNG)', _shareImage),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancelar'),
-          ),
+      title: 'Compartir ticket',
+      builder: (ctx) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Elige el formato para enviar el ticket ${widget.sale.invoiceNumber}.',
+              style: const TextStyle(fontSize: 12)),
+          const SizedBox(height: 12),
+          _shareOption(ctx, Icons.chat, 'Texto plano (WhatsApp)', _shareText),
+          const SizedBox(height: 8),
+          _shareOption(ctx, Icons.picture_as_pdf, 'Documento PDF', _sharePdf),
+          const SizedBox(height: 8),
+          _shareOption(ctx, Icons.image, 'Imagen (PNG)', _shareImage),
         ],
       ),
+      actionsBuilder: (ctx) => [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('Cancelar'),
+        ),
+      ],
     );
   }
 
@@ -200,9 +206,9 @@ class _TicketReceiptDialogState extends State<_TicketReceiptDialog> {
     final titleColor =
         sale.isRefund ? Theme.of(context).colorScheme.error : Theme.of(context).colorScheme.primary;
 
-    return Dialog(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
+    return SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+            16, 0, 16, MediaQuery.viewInsetsOf(context).bottom + 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -431,7 +437,6 @@ class _TicketReceiptDialogState extends State<_TicketReceiptDialog> {
             ),
           ],
         ),
-      ),
     );
   }
 

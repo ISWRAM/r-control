@@ -159,9 +159,17 @@ class _PosScreenState extends ConsumerState<PosScreen> {
   /// seguimiento (transferencia), monto pagado y cambio.
   Future<void> _checkout(List<CartItem> cart) async {
     final settings = ref.read(settingsProvider).value ?? const AppSettings();
-    // Await del stream: si solo se lee .value puede no haber emitido aún y
-    // el selector mostraría únicamente "Público General".
-    final clients = await ref.read(clientsProvider.future);
+    // Espera el primer evento del stream (si solo se lee .value puede no
+    // haber emitido y el selector mostraría únicamente "Público General").
+    // Con fallback: si el stream falla o tarda (offline), no bloquea el cobro.
+    List<Client> clients;
+    try {
+      clients = await ref
+          .read(clientsProvider.future)
+          .timeout(const Duration(seconds: 3));
+    } catch (_) {
+      clients = ref.read(clientsProvider).value ?? const <Client>[];
+    }
     if (!mounted) return;
     final cur = settings.currencySymbol;
     final isMexico = settings.countryFiscalRegime != 'USA';
@@ -217,6 +225,40 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                           onPressed: () => Navigator.pop(ctx, false),
                         ),
                       ],
+                    ),
+                    const SizedBox(height: 8),
+                    // Confirmación de artículos antes de cobrar.
+                    Container(
+                      decoration: BoxDecoration(
+                        color: Theme.of(ctx)
+                            .colorScheme
+                            .surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      constraints: const BoxConstraints(maxHeight: 160),
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: cart.length,
+                        itemBuilder: (_, i) {
+                          final item = cart[i];
+                          return ListTile(
+                            dense: true,
+                            visualDensity: VisualDensity.compact,
+                            leading: Text('${_fmtQty(item.quantity)}x',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold)),
+                            title: Text(item.product.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis),
+                            subtitle: Text(
+                                '$cur${item.customPrice.toStringAsFixed(2)} c/u'),
+                            trailing: Text(
+                                '$cur${item.subtotal.toStringAsFixed(2)}',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold)),
+                          );
+                        },
+                      ),
                     ),
                     const SizedBox(height: 8),
                     DropdownButtonFormField<String>(

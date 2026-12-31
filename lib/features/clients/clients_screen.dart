@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/client.dart';
 import '../../providers/providers.dart';
+import '../../util/app_sheet.dart';
 
 class ClientsScreen extends ConsumerWidget {
   const ClientsScreen({super.key});
@@ -13,12 +14,10 @@ class ClientsScreen extends ConsumerWidget {
     final phoneCtrl = TextEditingController(text: existing?.phone ?? '');
     final emailCtrl = TextEditingController(text: existing?.email ?? '');
 
-    final saved = await showDialog<bool>(
+    final saved = await showAppSheet<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(existing == null ? 'Nuevo cliente' : 'Editar cliente'),
-        content: SingleChildScrollView(
-          child: Column(
+      title: existing == null ? 'Nuevo cliente' : 'Editar cliente',
+      builder: (ctx) => Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Nombre')),
@@ -26,13 +25,11 @@ class ClientsScreen extends ConsumerWidget {
               TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Teléfono')),
               TextField(controller: emailCtrl, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Correo')),
             ],
-          ),
-        ),
-        actions: [
+      ),
+      actionsBuilder: (ctx) => [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Guardar')),
-        ],
-      ),
+      ],
     );
 
     if (saved != true || !context.mounted) return;

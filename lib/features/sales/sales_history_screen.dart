@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../../models/product.dart';
 import '../../models/sale.dart';
 import '../../providers/providers.dart';
+import '../../util/app_sheet.dart';
 import 'ticket_receipt_dialog.dart';
 
 class SalesHistoryScreen extends ConsumerStatefulWidget {
@@ -75,13 +76,21 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
     final reasonCtrl = TextEditingController();
     Product? chosen;
 
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppSheet<bool>(
       context: context,
+      title: 'Procesar Devolución de Venta',
+      actionsBuilder: (ctx) => [
+        TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar')),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: Colors.red),
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('Confirmar devolución'),
+        ),
+      ],
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setState) => AlertDialog(
-          title: const Text('Procesar Devolución de Venta'),
-          content: SingleChildScrollView(
-            child: Column(
+        builder: (ctx, setState) => Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -130,18 +139,6 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
                     decoration:
                         const InputDecoration(labelText: 'Motivo de la devolución')),
               ],
-            ),
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Cancelar')),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: Colors.red),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Confirmar devolución'),
-            ),
-          ],
         ),
       ),
     );
