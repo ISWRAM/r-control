@@ -321,6 +321,10 @@ class _TicketReceiptDialogState extends State<_TicketReceiptDialog> {
                               : const Color(0xFF0F172A)),
                     ),
                     _row('Método de pago:', sale.paymentMethod),
+                    if (sale.cardLast4.isNotEmpty)
+                      _row('Tarjeta:', '•••• ${sale.cardLast4}'),
+                    if (sale.transferFolio.isNotEmpty)
+                      _row('Folio seguimiento:', sale.transferFolio),
                     if (sale.amountPaid > 0) ...[
                       _row('Pagó con:',
                           '$cur${sale.amountPaid.toStringAsFixed(2)}'),

@@ -19,6 +19,8 @@ class Sale {
   final bool isRefund;
   final String originalSaleId;
   final String refundReason;
+  final String cardLast4;
+  final String transferFolio;
   final Timestamp? createdAt;
 
   const Sale({
@@ -39,6 +41,8 @@ class Sale {
     this.isRefund = false,
     this.originalSaleId = '',
     this.refundReason = '',
+    this.cardLast4 = '',
+    this.transferFolio = '',
     this.createdAt,
   });
 
@@ -63,6 +67,8 @@ class Sale {
       isRefund: d['isRefund'] as bool? ?? false,
       originalSaleId: d['originalSaleId'] as String? ?? '',
       refundReason: d['refundReason'] as String? ?? '',
+      cardLast4: d['cardLast4'] as String? ?? '',
+      transferFolio: d['transferFolio'] as String? ?? '',
       createdAt: d['createdAt'] as Timestamp?,
     );
   }
@@ -85,6 +91,8 @@ class Sale {
         isRefund: d['isRefund'] as bool? ?? false,
         originalSaleId: d['originalSaleId'] as String? ?? '',
         refundReason: d['refundReason'] as String? ?? '',
+        cardLast4: d['cardLast4'] as String? ?? '',
+        transferFolio: d['transferFolio'] as String? ?? '',
         createdAt: d['timeMillis'] != null
             ? Timestamp.fromMillisecondsSinceEpoch((d['timeMillis'] as num).toInt())
             : null,
@@ -109,6 +117,8 @@ class Sale {
     if (itemsSummary.isNotEmpty) m['itemsSummary'] = itemsSummary;
     if (originalSaleId.isNotEmpty) m['originalSaleId'] = originalSaleId;
     if (refundReason.isNotEmpty) m['refundReason'] = refundReason;
+    if (cardLast4.isNotEmpty) m['cardLast4'] = cardLast4;
+    if (transferFolio.isNotEmpty) m['transferFolio'] = transferFolio;
     return m;
   }
 
@@ -129,6 +139,8 @@ class Sale {
         'isRefund': isRefund,
         'originalSaleId': originalSaleId,
         'refundReason': refundReason,
+        'cardLast4': cardLast4,
+        'transferFolio': transferFolio,
         'timeMillis': createdAt?.millisecondsSinceEpoch ?? DateTime.now().millisecondsSinceEpoch,
       };
 

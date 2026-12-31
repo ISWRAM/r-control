@@ -7,8 +7,64 @@ import '../../models/sale.dart';
 import '../../providers/providers.dart';
 import 'ticket_receipt_dialog.dart';
 
-class SalesHistoryScreen extends ConsumerWidget {
+class SalesHistoryScreen extends ConsumerStatefulWidget {
   const SalesHistoryScreen({super.key});
+
+  @override
+  ConsumerState<SalesHistoryScreen> createState() => _SalesHistoryScreenState();
+}
+
+class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
+  static const _pageSize = 20;
+
+  String _period = 'Todo';
+  DateTimeRange? _range;
+  int _visible = _pageSize;
+
+  void _setPeriod(String p) {
+    setState(() {
+      _period = p;
+      _visible = _pageSize;
+    });
+  }
+
+  Future<void> _pickRange() async {
+    final now = DateTime.now();
+    final range = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(now.year - 3),
+      lastDate: now,
+      initialDateRange: _range,
+      helpText: 'Filtrar ventas por rango de fechas',
+    );
+    if (range != null) {
+      setState(() {
+        _range = range;
+        _period = 'Rango';
+        _visible = _pageSize;
+      });
+    }
+  }
+
+  bool _inPeriod(Sale s) {
+    if (_period == 'Todo') return true;
+    final date = s.createdAt?.toDate();
+    if (date == null) return false;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    return switch (_period) {
+      'Hoy' => !date.isBefore(today),
+      '7 días' => !date.isBefore(today.subtract(const Duration(days: 7))),
+      '30 días' => !date.isBefore(today.subtract(const Duration(days: 30))),
+      'Rango' => _range == null ||
+          (!date.isBefore(
+                  DateTime(_range!.start.year, _range!.start.month, _range!.start.day)) &&
+              date.isBefore(DateTime(_range!.end.year, _range!.end.month,
+                      _range!.end.day)
+                  .add(const Duration(days: 1)))),
+      _ => true,
+    };
+  }
 
   /// Diálogo de devolución — port de ProcessRefundDialog en Kotlin:
   /// producto a re-ingresar, cantidad, monto y motivo.
@@ -42,6 +98,7 @@ class SalesHistoryScreen extends ConsumerWidget {
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
                   initialValue: chosen?.id,
+                  isExpanded: true,
                   decoration: const InputDecoration(
                       labelText: 'Producto a re-ingresar al stock'),
                   items: products
@@ -138,7 +195,7 @@ class SalesHistoryScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final salesAsync = ref.watch(salesProvider);
     final settings = ref.watch(settingsProvider).value;
     final cur = settings?.currencySymbol ?? r'$';
@@ -146,43 +203,99 @@ class SalesHistoryScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Historial de ventas')),
-      body: salesAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('Error: $e')),
-        data: (sales) {
-          final sorted = [...sales]
-            ..sort((a, b) => (b.createdAt?.millisecondsSinceEpoch ?? 0)
-                .compareTo(a.createdAt?.millisecondsSinceEpoch ?? 0));
-          if (sorted.isEmpty) {
-            return const Center(child: Text('Sin ventas registradas'));
-          }
-          return ListView.builder(
-            itemCount: sorted.length,
-            itemBuilder: (ctx, i) {
-              final s = sorted[i];
-              final date = s.createdAt?.toDate();
-              return ListTile(
-                leading:
-                    Icon(s.isRefund ? Icons.assignment_return : Icons.receipt),
-                title:
-                    Text(s.invoiceNumber.isEmpty ? '(sin folio)' : s.invoiceNumber),
-                subtitle: Text(
-                    '${date != null ? fmt.format(date) : ''} • ${s.paymentMethod}\n${s.itemsSummary}',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis),
-                isThreeLine: true,
-                trailing: Text(
-                  '${s.isRefund ? "-" : ""}$cur${s.total.toStringAsFixed(2)}',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: s.isRefund ? Colors.red : null,
+      body: Column(
+        children: [
+          // Filtro por período / rango de fechas
+          SizedBox(
+            height: 52,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+              children: [
+                for (final p in ['Hoy', '7 días', '30 días', 'Todo'])
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: FilterChip(
+                      label: Text(p),
+                      selected: _period == p,
+                      onSelected: (_) => _setPeriod(p),
+                    ),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: ActionChip(
+                    avatar: const Icon(Icons.date_range, size: 18),
+                    label: Text(_period == 'Rango' && _range != null
+                        ? '${DateFormat('dd/MM').format(_range!.start)}–${DateFormat('dd/MM').format(_range!.end)}'
+                        : 'Rango'),
+                    onPressed: _pickRange,
                   ),
                 ),
-                onTap: () => _showTicket(context, ref, s),
-              );
-            },
-          );
-        },
+              ],
+            ),
+          ),
+          Expanded(
+            child: salesAsync.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (e, _) => Center(child: Text('Error: $e')),
+              data: (sales) {
+                final sorted = [...sales]
+                  ..sort((a, b) => (b.createdAt?.millisecondsSinceEpoch ?? 0)
+                      .compareTo(a.createdAt?.millisecondsSinceEpoch ?? 0));
+                final filtered = sorted.where(_inPeriod).toList();
+                if (filtered.isEmpty) {
+                  return Center(
+                    child: Text(_period == 'Todo'
+                        ? 'Sin ventas registradas'
+                        : 'Sin ventas en este período'),
+                  );
+                }
+                final page = filtered.take(_visible).toList();
+                return ListView.builder(
+                  itemCount: page.length + (filtered.length > page.length ? 1 : 0),
+                  itemBuilder: (ctx, i) {
+                    if (i == page.length) {
+                      return Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: OutlinedButton.icon(
+                          icon: const Icon(Icons.expand_more),
+                          label: Text(
+                              'Cargar más (${filtered.length - page.length} restantes)'),
+                          onPressed: () =>
+                              setState(() => _visible += _pageSize),
+                        ),
+                      );
+                    }
+                    final s = page[i];
+                    final date = s.createdAt?.toDate();
+                    return ListTile(
+                      leading: Icon(
+                          s.isRefund ? Icons.assignment_return : Icons.receipt),
+                      title: Text(s.invoiceNumber.isEmpty
+                          ? '(sin folio)'
+                          : s.invoiceNumber),
+                      subtitle: Text(
+                          '${date != null ? fmt.format(date) : ''} • ${s.paymentMethod}'
+                          '${s.cardLast4.isNotEmpty ? ' ••${s.cardLast4}' : ''}'
+                          '${s.transferFolio.isNotEmpty ? ' · Folio ${s.transferFolio}' : ''}\n${s.itemsSummary}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis),
+                      isThreeLine: true,
+                      trailing: Text(
+                        '${s.isRefund ? "-" : ""}$cur${s.total.toStringAsFixed(2)}',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: s.isRefund ? Colors.red : null,
+                        ),
+                      ),
+                      onTap: () => _showTicket(context, ref, s),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }

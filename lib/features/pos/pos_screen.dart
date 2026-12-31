@@ -154,11 +154,15 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     }
   }
 
-  /// Cobro — port de CheckoutDialog: cliente, factura con RFC, método de
-  /// pago, monto pagado y cambio.
+  /// Cobro — bottom sheet (máx 90% de pantalla): cliente, factura con RFC,
+  /// método de pago con captura de últimos 4 dígitos (tarjeta) o folio de
+  /// seguimiento (transferencia), monto pagado y cambio.
   Future<void> _checkout(List<CartItem> cart) async {
     final settings = ref.read(settingsProvider).value ?? const AppSettings();
-    final clients = ref.read(clientsProvider).value ?? const <Client>[];
+    // Await del stream: si solo se lee .value puede no haber emitido aún y
+    // el selector mostraría únicamente "Público General".
+    final clients = await ref.read(clientsProvider.future);
+    if (!mounted) return;
     final cur = settings.currencySymbol;
     final isMexico = settings.countryFiscalRegime != 'USA';
     final subtotal = cart.fold<double>(0, (acc, i) => acc + i.subtotal);
@@ -166,111 +170,172 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     final total = subtotal + tax;
     final paidCtrl = TextEditingController(text: total.toStringAsFixed(2));
     final taxIdCtrl = TextEditingController();
+    final cardCtrl = TextEditingController();
+    final folioCtrl = TextEditingController();
     String method = 'EFECTIVO';
     Client? selectedClient;
     var isInvoice = false;
 
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showModalBottomSheet<bool>(
       context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setState) {
           final paid = double.tryParse(paidCtrl.text) ?? 0;
           final change = (paid - total).clamp(0.0, double.infinity);
-          return AlertDialog(
-            title: Text('Cobrar  •  $cur${total.toStringAsFixed(2)}'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  DropdownButtonFormField<String>(
-                    initialValue: selectedClient?.id ?? '',
-                    decoration: const InputDecoration(
-                        labelText: 'Cliente', prefixIcon: Icon(Icons.person)),
-                    items: [
-                      const DropdownMenuItem(value: '', child: Text('Público General')),
-                      for (final c in clients)
-                        DropdownMenuItem(
-                            value: c.id,
-                            child: Text(
-                                '${c.name}${c.taxId.isNotEmpty ? ' (${c.taxId})' : ''}',
-                                overflow: TextOverflow.ellipsis)),
-                    ],
-                    onChanged: (v) => setState(() {
-                      selectedClient =
-                          clients.where((c) => c.id == v).firstOrNull;
-                      if (isInvoice && taxIdCtrl.text.isEmpty) {
-                        taxIdCtrl.text = selectedClient?.taxId ??
-                            (isMexico ? 'XAXX010101000' : '');
-                      }
-                    }),
-                  ),
-                  const SizedBox(height: 8),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Generar Factura Electrónica'),
-                    subtitle: Text(isMexico
-                        ? 'Requiere RFC válido (CFDI 4.0)'
-                        : 'Requiere EIN / Tax ID válido (IRS)'),
-                    value: isInvoice,
-                    onChanged: (v) => setState(() {
-                      isInvoice = v;
-                      if (v && taxIdCtrl.text.isEmpty) {
-                        taxIdCtrl.text = selectedClient?.taxId ??
-                            (isMexico ? 'XAXX010101000' : '');
-                      }
-                    }),
-                  ),
-                  if (isInvoice)
-                    TextField(
-                      controller: taxIdCtrl,
-                      decoration: InputDecoration(
-                          labelText: isMexico ? 'RFC receptor' : 'Tax ID'),
-                    ),
-                  const SizedBox(height: 8),
-                  SegmentedButton<String>(
-                    segments: const [
-                      ButtonSegment(value: 'EFECTIVO', label: Text('Efectivo')),
-                      ButtonSegment(value: 'TARJETA', label: Text('Tarjeta')),
-                      ButtonSegment(value: 'TRANSFERENCIA', label: Text('Transf.')),
-                    ],
-                    selected: {method},
-                    onSelectionChanged: (s) => setState(() => method = s.first),
-                  ),
-                  const SizedBox(height: 12),
-                  if (method == 'EFECTIVO') ...[
-                    TextField(
-                      controller: paidCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: InputDecoration(labelText: 'Pagó con ($cur)'),
-                      onChanged: (_) => setState(() {}),
+          final cardValid = RegExp(r'^\d{4}$').hasMatch(cardCtrl.text.trim());
+          final folioValid = folioCtrl.text.trim().isNotEmpty;
+          final canConfirm =
+              (method == 'EFECTIVO' ? paid >= total : true) &&
+                  (method != 'TARJETA' || cardValid) &&
+                  (method != 'TRANSFERENCIA' || folioValid) &&
+                  (!isInvoice || taxIdCtrl.text.trim().isNotEmpty);
+          return SafeArea(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(ctx).height * 0.9),
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(
+                    16, 0, 16, MediaQuery.viewInsetsOf(ctx).bottom + 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                              'Cobrar  •  $cur${total.toStringAsFixed(2)}',
+                              style: const TextStyle(
+                                  fontSize: 20, fontWeight: FontWeight.bold)),
+                        ),
+                        IconButton(
+                          key: const Key('close_checkout_button'),
+                          tooltip: 'Cerrar',
+                          icon: const Icon(Icons.close),
+                          onPressed: () => Navigator.pop(ctx, false),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 8),
-                    Text(
-                      paid >= total
-                          ? 'Cambio: $cur${change.toStringAsFixed(2)}'
-                          : 'Falta: $cur${(total - paid).toStringAsFixed(2)}',
-                      style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: paid >= total ? Colors.green : Colors.red),
+                    DropdownButtonFormField<String>(
+                      initialValue: selectedClient?.id ?? '',
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                          labelText: 'Cliente', prefixIcon: Icon(Icons.person)),
+                      items: [
+                        const DropdownMenuItem(value: '', child: Text('Público General')),
+                        for (final c in clients)
+                          DropdownMenuItem(
+                              value: c.id,
+                              child: Text(
+                                  '${c.name}${c.taxId.isNotEmpty ? ' (${c.taxId})' : ''}',
+                                  overflow: TextOverflow.ellipsis)),
+                      ],
+                      onChanged: (v) => setState(() {
+                        selectedClient =
+                            clients.where((c) => c.id == v).firstOrNull;
+                        if (isInvoice && taxIdCtrl.text.isEmpty) {
+                          taxIdCtrl.text = selectedClient?.taxId ??
+                              (isMexico ? 'XAXX010101000' : '');
+                        }
+                      }),
                     ),
-                  ] else
-                    Text('Total a cobrar: $cur${total.toStringAsFixed(2)}'),
-                ],
+                    const SizedBox(height: 8),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Generar Factura Electrónica'),
+                      subtitle: Text(isMexico
+                          ? 'Requiere RFC válido (CFDI 4.0)'
+                          : 'Requiere EIN / Tax ID válido (IRS)'),
+                      value: isInvoice,
+                      onChanged: (v) => setState(() {
+                        isInvoice = v;
+                        if (v && taxIdCtrl.text.isEmpty) {
+                          taxIdCtrl.text = selectedClient?.taxId ??
+                              (isMexico ? 'XAXX010101000' : '');
+                        }
+                      }),
+                    ),
+                    if (isInvoice)
+                      TextField(
+                        controller: taxIdCtrl,
+                        decoration: InputDecoration(
+                            labelText: isMexico ? 'RFC receptor' : 'Tax ID'),
+                      ),
+                    const SizedBox(height: 8),
+                    SegmentedButton<String>(
+                      segments: const [
+                        ButtonSegment(value: 'EFECTIVO', label: Text('Efectivo')),
+                        ButtonSegment(value: 'TARJETA', label: Text('Tarjeta')),
+                        ButtonSegment(value: 'TRANSFERENCIA', label: Text('Transf.')),
+                      ],
+                      selected: {method},
+                      onSelectionChanged: (s) => setState(() => method = s.first),
+                    ),
+                    const SizedBox(height: 12),
+                    if (method == 'EFECTIVO') ...[
+                      TextField(
+                        controller: paidCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(labelText: 'Pagó con ($cur)'),
+                        onChanged: (_) => setState(() {}),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        paid >= total
+                            ? 'Cambio: $cur${change.toStringAsFixed(2)}'
+                            : 'Falta: $cur${(total - paid).toStringAsFixed(2)}',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: paid >= total ? Colors.green : Colors.red),
+                      ),
+                    ] else ...[
+                      Text('Total a cobrar: $cur${total.toStringAsFixed(2)}'),
+                      if (method == 'TARJETA')
+                        TextField(
+                          key: const Key('card_last4_input'),
+                          controller: cardCtrl,
+                          keyboardType: TextInputType.number,
+                          maxLength: 4,
+                          decoration: InputDecoration(
+                            labelText: 'Últimos 4 dígitos de la tarjeta',
+                            counterText: '',
+                            errorText: cardCtrl.text.isEmpty || cardValid
+                                ? null
+                                : 'Deben ser exactamente 4 dígitos',
+                          ),
+                          onChanged: (_) => setState(() {}),
+                        ),
+                      if (method == 'TRANSFERENCIA')
+                        TextField(
+                          key: const Key('transfer_folio_input'),
+                          controller: folioCtrl,
+                          decoration: InputDecoration(
+                            labelText: 'Folio de seguimiento',
+                            hintText: 'Referencia de la transferencia',
+                            errorText: folioCtrl.text.isEmpty || folioValid
+                                ? null
+                                : 'Captura el folio de la operación',
+                          ),
+                          onChanged: (_) => setState(() {}),
+                        ),
+                    ],
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        key: const Key('confirm_checkout_button'),
+                        onPressed:
+                            canConfirm ? () => Navigator.pop(ctx, true) : null,
+                        child: const Text('Confirmar cobro'),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-            actions: [
-              TextButton(
-                  onPressed: () => Navigator.pop(ctx, false),
-                  child: const Text('Cancelar')),
-              FilledButton(
-                onPressed: (method != 'EFECTIVO' || paid >= total) &&
-                        (!isInvoice || taxIdCtrl.text.trim().isNotEmpty)
-                    ? () => Navigator.pop(ctx, true)
-                    : null,
-                child: const Text('Confirmar cobro'),
-              ),
-            ],
           );
         },
       ),
@@ -303,6 +368,8 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       amountPaid: amountPaid,
       changeAmount: (amountPaid - total).clamp(0.0, double.infinity),
       isInvoice: isInvoice,
+      cardLast4: method == 'TARJETA' ? cardCtrl.text.trim() : '',
+      transferFolio: method == 'TRANSFERENCIA' ? folioCtrl.text.trim() : '',
       createdAt: Timestamp.now(),
     );
     try {
@@ -431,40 +498,73 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                   itemCount: list.length,
                   itemBuilder: (ctx, i) {
                     final p = list[i];
-                    final inCart = cart.any((c) => c.product.id == p.id);
-                    return Card(
-                      color: inCart
-                          ? Theme.of(ctx).colorScheme.primaryContainer
-                          : null,
-                      child: InkWell(
-                        onTap: () => ref.read(cartProvider.notifier).add(p),
-                        child: Padding(
-                          padding: const EdgeInsets.all(10),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(
-                                child: Text(p.name,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 13)),
+                    final qty = cart
+                        .where((c) => c.product.id == p.id)
+                        .fold<double>(0, (acc, c) => acc + c.quantity);
+                    return Stack(
+                      children: [
+                        Positioned.fill(
+                          child: Card(
+                            color: qty > 0
+                                ? Theme.of(ctx).colorScheme.primaryContainer
+                                : null,
+                            child: InkWell(
+                              onTap: () =>
+                                  ref.read(cartProvider.notifier).add(p),
+                              child: Padding(
+                                padding: const EdgeInsets.all(10),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(
+                                      child: Text(p.name,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 13)),
+                                    ),
+                                    Text(
+                                      p.isService
+                                          ? 'Servicio'
+                                          : 'Stock: ${_fmtQty(p.currentStock)} ${p.unit}',
+                                      style: TextStyle(
+                                          fontSize: 11,
+                                          color: p.isLowStock
+                                              ? Colors.red
+                                              : null),
+                                    ),
+                                    Text('$cur${p.salePrice.toStringAsFixed(2)}',
+                                        style: const TextStyle(fontSize: 12)),
+                                  ],
+                                ),
                               ),
-                              Text(
-                                p.isService
-                                    ? 'Servicio'
-                                    : 'Stock: ${_fmtQty(p.currentStock)} ${p.unit}',
-                                style: TextStyle(
-                                    fontSize: 11,
-                                    color: p.isLowStock ? Colors.red : null),
-                              ),
-                              Text('$cur${p.salePrice.toStringAsFixed(2)}',
-                                  style: const TextStyle(fontSize: 12)),
-                            ],
+                            ),
                           ),
                         ),
-                      ),
+                        // Cantidad agregada al carrito, esquina superior.
+                        if (qty > 0)
+                          Positioned(
+                            top: 6,
+                            right: 6,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: Theme.of(ctx).colorScheme.primary,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                _fmtQty(qty),
+                                style: TextStyle(
+                                    color:
+                                        Theme.of(ctx).colorScheme.onPrimary,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 12),
+                              ),
+                            ),
+                          ),
+                      ],
                     );
                   },
                 ),
@@ -472,6 +572,8 @@ class _PosScreenState extends ConsumerState<PosScreen> {
         if (cart.isNotEmpty)
           Material(
             elevation: 8,
+            color: Theme.of(context).colorScheme.secondaryContainer,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [

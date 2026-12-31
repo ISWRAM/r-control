@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/product.dart';
 import '../../providers/providers.dart';
 import '../../util/csv_export.dart';
+import '../pos/barcode_scanner_screen.dart';
 import '../pos/pos_screen.dart' show prefilledBarcodeProvider;
 
 /// Inventario con pestañas Productos / Servicios — equivalente a
@@ -21,15 +22,68 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
   late final TabController _tab = TabController(length: 2, vsync: this);
   String _search = '';
   String _category = 'Todos';
+  final _searchCtrl = TextEditingController();
 
   @override
   void dispose() {
     _tab.dispose();
+    _searchCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _editProduct([Product? existing, String? prefilledBarcode]) async {
+  /// Escáner desde el buscador: si el código existe, filtra la lista;
+  /// si no, ofrece registrar el producto nuevo con ese código.
+  Future<void> _scanSearch() async {
+    final code = await Navigator.of(context).push<String>(
+        MaterialPageRoute(builder: (_) => const BarcodeScannerScreen()));
+    if (code == null || !mounted) return;
+    final all = ref.read(productsProvider).value ?? const <Product>[];
+    final match =
+        all.where((p) => p.barcode.trim() == code.trim()).firstOrNull;
+    if (match != null) {
+      setState(() {
+        _search = code;
+        _searchCtrl.text = code;
+      });
+    } else {
+      final register = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Código no registrado'),
+          content: Text('El código $code no existe en el inventario. '
+              '¿Registrar un producto nuevo?'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancelar')),
+            FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Registrar')),
+          ],
+        ),
+      );
+      if (register == true && mounted) {
+        // Si el código no existe y hay búsqueda activa, limpia para que el
+        // producto recién creado sea visible al guardar.
+        setState(() {
+          _search = '';
+          _searchCtrl.clear();
+        });
+        await _editProduct(null, code);
+      }
+    }
+  }
+
+  Future<void> _editProduct(
+      [Product? existing, String? prefilledBarcode, bool duplicate = false]) async {
     final isService = existing?.isService ?? (_tab.index == 1);
+    final existingCategories = (ref.read(productsProvider).value ??
+            const <Product>[])
+        .map((p) => p.category)
+        .where((c) => c.isNotEmpty)
+        .toSet()
+        .toList()
+      ..sort();
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final barcodeCtrl =
         TextEditingController(text: prefilledBarcode ?? existing?.barcode ?? '');
@@ -53,15 +107,41 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setState) => AlertDialog(
-          title: Text(existing == null
-              ? (isService ? 'Nuevo servicio' : 'Nuevo producto')
-              : (isService ? 'Editar servicio' : 'Editar producto')),
+          title: Text(duplicate
+              ? 'Duplicar producto'
+              : existing == null
+                  ? (isService ? 'Nuevo servicio' : 'Nuevo producto')
+                  : (isService ? 'Editar servicio' : 'Editar producto')),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Nombre')),
-                TextField(controller: categoryCtrl, decoration: const InputDecoration(labelText: 'Categoría')),
+                // Categoría: autocompletado con las ya registradas,
+                // o se escribe una nueva directamente.
+                Autocomplete<String>(
+                  initialValue: TextEditingValue(text: categoryCtrl.text),
+                  optionsBuilder: (value) {
+                    final q = value.text.toLowerCase();
+                    return q.isEmpty
+                        ? existingCategories
+                        : existingCategories
+                            .where((c) => c.toLowerCase().contains(q));
+                  },
+                  onSelected: (v) => categoryCtrl.text = v,
+                  fieldViewBuilder:
+                      (ctx, fieldCtrl, focusNode, onFieldSubmitted) =>
+                          TextField(
+                    controller: fieldCtrl,
+                    focusNode: focusNode,
+                    decoration: const InputDecoration(
+                      labelText: 'Categoría',
+                      hintText: 'Elige una existente o escribe nueva',
+                      suffixIcon: Icon(Icons.arrow_drop_down),
+                    ),
+                    onChanged: (v) => categoryCtrl.text = v,
+                  ),
+                ),
                 if (!isService)
                   TextField(controller: barcodeCtrl, decoration: const InputDecoration(labelText: 'Código de barras')),
                 Row(
@@ -108,6 +188,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
                   if (suppliers.isNotEmpty)
                     DropdownButtonFormField<String>(
                       initialValue: supplierId,
+                      isExpanded: true,
                       decoration: const InputDecoration(labelText: 'Proveedor'),
                       items: suppliers
                           .map((s) => DropdownMenuItem(value: s.id, child: Text(s.name)))
@@ -133,7 +214,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
     final repo = await ref.read(repositoryProvider.future);
     try {
       await repo.saveProduct(Product(
-        id: existing?.id ?? '',
+        id: duplicate ? '' : (existing?.id ?? ''),
         userId: existing?.userId ?? '',
         name: nameCtrl.text.trim(),
         barcode: isService ? '' : barcodeCtrl.text.trim(),
@@ -149,7 +230,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
         isService: isService,
         estimatedDuration: isService ? durationCtrl.text.trim() : '',
         warrantyText: isService ? warrantyCtrl.text.trim() : '',
-        createdAt: existing?.createdAt,
+        createdAt: duplicate ? null : existing?.createdAt,
       ));
     } catch (e) {
       if (mounted) {
@@ -227,11 +308,18 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
                 child: TextField(
-                  decoration: const InputDecoration(
+                  controller: _searchCtrl,
+                  decoration: InputDecoration(
                     hintText: 'Buscar por nombre o código',
-                    prefixIcon: Icon(Icons.search),
+                    prefixIcon: const Icon(Icons.search),
                     isDense: true,
-                    border: OutlineInputBorder(),
+                    border: const OutlineInputBorder(),
+                    suffixIcon: IconButton(
+                      key: const Key('inventory_scan_button'),
+                      tooltip: 'Escanear código',
+                      icon: const Icon(Icons.qr_code_scanner),
+                      onPressed: _scanSearch,
+                    ),
                   ),
                   onChanged: (v) => setState(() => _search = v),
                 ),
@@ -286,6 +374,13 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
                                         color: Colors.red, size: 18),
                                   ),
                                 IconButton(
+                                  tooltip: 'Duplicar',
+                                  icon: const Icon(Icons.copy, size: 20),
+                                  onPressed: () =>
+                                      _editProduct(p, null, true),
+                                ),
+                                IconButton(
+                                  tooltip: 'Eliminar',
                                   icon: const Icon(Icons.delete_outline),
                                   onPressed: () => _confirmDelete(p),
                                 ),

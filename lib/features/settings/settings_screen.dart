@@ -137,6 +137,25 @@ class SettingsScreen extends ConsumerWidget {
       allowedExtensions: ['json'],
     );
     if (files.isEmpty || !context.mounted) return;
+    // Confirmación: restaurar reemplaza los datos actuales del dispositivo.
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Restaurar respaldo'),
+        content: const Text(
+            'Se reemplazarán los datos actuales (productos, clientes, ventas '
+            'y configuración) con el contenido del archivo seleccionado. '
+            '¿Continuar?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: Colors.red),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Restaurar')),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
     try {
       final bytes = await files.first.readAsBytes();
       await repo.importBackupJson(utf8.decode(bytes));
@@ -262,9 +281,27 @@ class SettingsScreen extends ConsumerWidget {
           Card(
             child: Column(
               children: [
-                const ListTile(
-                  leading: Icon(Icons.backup),
-                  title: Text('Respaldo de datos'),
+                ListTile(
+                  leading: const Icon(Icons.backup),
+                  title: const Text('Respaldo de datos'),
+                  // Estado de sincronización con la nube, esquina superior.
+                  trailing: Chip(
+                    avatar: Icon(
+                      isLocal ? Icons.cloud_off : Icons.cloud_done,
+                      size: 16,
+                      color: isLocal ? Colors.orange.shade800 : Colors.green.shade800,
+                    ),
+                    label: Text(
+                      isLocal ? 'Solo local' : 'Nube activa',
+                      style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: isLocal
+                              ? Colors.orange.shade800
+                              : Colors.green.shade800),
+                    ),
+                    visualDensity: VisualDensity.compact,
+                  ),
                 ),
                 if (isLocal) ...[
                   ListTile(
@@ -295,14 +332,6 @@ class SettingsScreen extends ConsumerWidget {
                   ),
               ],
             ),
-          ),
-          const SizedBox(height: 8),
-          ListTile(
-            leading: const Icon(Icons.cloud_done),
-            title: const Text('Sincronización'),
-            subtitle: Text(session is GoogleSession
-                ? 'Datos en la nube (Firestore)'
-                : 'Datos solo en este dispositivo'),
           ),
           const SizedBox(height: 8),
           Card(
@@ -348,35 +377,40 @@ class SettingsScreen extends ConsumerWidget {
             ),
           ),
           const Divider(),
-          const ListTile(
-            leading: Icon(Icons.delete_sweep),
-            title: Text('Mantenimiento'),
-          ),
-          ListTile(
-            key: const Key('seed_sample_data_button'),
-            dense: true,
-            leading: const Icon(Icons.auto_fix_high),
-            title: const Text('Cargar catálogo de demostración'),
-            subtitle: const Text('Productos, proveedores y cliente de muestra'),
-            onTap: () => _seedDemo(context, ref),
-          ),
-          ListTile(
-            dense: true,
-            title: const Text('Borrar productos'),
-            onTap: () =>
-                _clearCollection(context, ref, 'productos', (r) => r.clearProducts()),
-          ),
-          ListTile(
-            dense: true,
-            title: const Text('Borrar clientes'),
-            onTap: () =>
-                _clearCollection(context, ref, 'clientes', (r) => r.clearClients()),
-          ),
-          ListTile(
-            dense: true,
-            title: const Text('Borrar ventas'),
-            onTap: () =>
-                _clearCollection(context, ref, 'ventas', (r) => r.clearSales()),
+          // Mantenimiento colapsado por defecto: evita toques accidentales
+          // en acciones destructivas. Todas piden confirmación.
+          ExpansionTile(
+            leading: const Icon(Icons.delete_sweep),
+            title: const Text('Mantenimiento'),
+            subtitle: const Text('Borrados y catálogo de demostración'),
+            children: [
+              ListTile(
+                key: const Key('seed_sample_data_button'),
+                dense: true,
+                leading: const Icon(Icons.auto_fix_high),
+                title: const Text('Cargar catálogo de demostración'),
+                subtitle: const Text('Productos, proveedores y cliente de muestra'),
+                onTap: () => _seedDemo(context, ref),
+              ),
+              ListTile(
+                dense: true,
+                title: const Text('Borrar productos'),
+                onTap: () =>
+                    _clearCollection(context, ref, 'productos', (r) => r.clearProducts()),
+              ),
+              ListTile(
+                dense: true,
+                title: const Text('Borrar clientes'),
+                onTap: () =>
+                    _clearCollection(context, ref, 'clientes', (r) => r.clearClients()),
+              ),
+              ListTile(
+                dense: true,
+                title: const Text('Borrar ventas'),
+                onTap: () =>
+                    _clearCollection(context, ref, 'ventas', (r) => r.clearSales()),
+              ),
+            ],
           ),
           const Divider(),
           ListTile(
