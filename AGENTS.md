@@ -121,3 +121,20 @@ widget usa `ref.listen< T >(provider, (prev, next) { ... })` dentro de
   defecto indigo). `util/app_theme.dart` construye el tema; la paleta del
   logo se extrae con `palette_generator` en el editor del comercio.
 - Tests unitarios en `test/` (`flutter test`): modelos, recetas y tema.
+
+## Preparados, fabricación y caducidad
+
+- `RawMaterial.recipe` (no vacía = preparado compuesto) y `shelfLifeDays`;
+  `Product.shelfLifeDays` para productos con receta. `hasRecipeCycle()`
+  (recipe_utils) bloquea auto-referencias y ciclos al guardar.
+- `ProductionBatch` (colección `productionBatches`, targetType material|product):
+  registra cada fabricación con `quantity`/`remaining` y `expiresAt`.
+  Producir descuenta SOLO el stock directo de los ingredientes (no cascada).
+- `discardBatch(batch, qty)` reduce el stock del objetivo y el `remaining`;
+  ventas no descuentan lotes (sin FIFO).
+- `util/production_utils.dart`: `daysUntil`, `batchStatus`
+  (fresh/nearExpiry 1 día/expired/discarded), `expiryLabel/expiryColor` y
+  `activeExpiryLegend` (lote activo más próximo a vencer) para tarjetas y
+  diálogos. Solo advierte, nunca bloquea.
+- `features/batches/batches_sheet.dart` muestra lotes y permite desechar
+  (parcial) desde Materia Prima e Inventario.

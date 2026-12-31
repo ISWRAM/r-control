@@ -21,6 +21,7 @@ class Product {
   final String warrantyText;
   final List<RecipeItem> recipe;
   final bool madeToOrder;
+  final int shelfLifeDays;
   final Timestamp? createdAt;
   final Timestamp? updatedAt;
 
@@ -41,6 +42,7 @@ class Product {
     this.warrantyText = '',
     this.recipe = const [],
     this.madeToOrder = false,
+    this.shelfLifeDays = 0,
     this.createdAt,
     this.updatedAt,
   });
@@ -69,6 +71,7 @@ class Product {
           .map((e) => RecipeItem.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList(),
       madeToOrder: d['madeToOrder'] as bool? ?? false,
+      shelfLifeDays: (d['shelfLifeDays'] as num?)?.toInt() ?? 0,
       createdAt: d['createdAt'] as Timestamp?,
       updatedAt: d['updatedAt'] as Timestamp?,
     );
@@ -94,6 +97,7 @@ class Product {
             .map((e) => RecipeItem.fromJson(Map<String, dynamic>.from(e as Map)))
             .toList(),
         madeToOrder: d['madeToOrder'] as bool? ?? false,
+        shelfLifeDays: (d['shelfLifeDays'] as num?)?.toInt() ?? 0,
       );
 
   Map<String, dynamic> toMap() {
@@ -114,6 +118,7 @@ class Product {
     if (warrantyText.isNotEmpty) m['warrantyText'] = warrantyText;
     if (recipe.isNotEmpty) m['recipe'] = recipe.map((e) => e.toJson()).toList();
     if (madeToOrder) m['madeToOrder'] = true;
+    if (shelfLifeDays > 0) m['shelfLifeDays'] = shelfLifeDays;
     return m;
   }
 
@@ -134,6 +139,7 @@ class Product {
         'warrantyText': warrantyText,
         'recipe': recipe.map((e) => e.toJson()).toList(),
         'madeToOrder': madeToOrder,
+        'shelfLifeDays': shelfLifeDays,
       };
 
   Product copyWith({
@@ -153,6 +159,7 @@ class Product {
     String? warrantyText,
     List<RecipeItem>? recipe,
     bool? madeToOrder,
+    int? shelfLifeDays,
     Timestamp? createdAt,
     Timestamp? updatedAt,
   }) =>
@@ -173,6 +180,7 @@ class Product {
         warrantyText: warrantyText ?? this.warrantyText,
         recipe: recipe ?? this.recipe,
         madeToOrder: madeToOrder ?? this.madeToOrder,
+        shelfLifeDays: shelfLifeDays ?? this.shelfLifeDays,
         createdAt: createdAt ?? this.createdAt,
         updatedAt: updatedAt ?? this.updatedAt,
       );

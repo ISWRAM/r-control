@@ -69,5 +69,20 @@ void main() {
       const m = RawMaterial(barcode: 'abc');
       expect(m.copyWith(name: 'X').barcode, 'abc');
     });
+
+    test('preparado conserva receta y caducidad', () {
+      const salsa = RawMaterial(
+        name: 'Salsa',
+        unit: 'ml',
+        recipe: [RecipeItem(materialId: 'jugo', quantity: 100)],
+        shelfLifeDays: 14,
+      );
+      expect(salsa.isPrepared, isTrue);
+      final back = RawMaterial.fromLocalJson(salsa.toLocalJson());
+      expect(back.recipe.length, 1);
+      expect(back.recipe.first.materialId, 'jugo');
+      expect(back.shelfLifeDays, 14);
+      expect(back.isPrepared, isTrue);
+    });
   });
 }

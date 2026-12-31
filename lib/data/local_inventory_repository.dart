@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
@@ -9,6 +10,7 @@ import '../models/app_settings.dart';
 import '../models/client.dart';
 import '../models/expense.dart';
 import '../models/product.dart';
+import '../models/production_batch.dart';
 import '../models/purchase_order.dart';
 import '../models/raw_material.dart';
 import '../models/sale.dart';
@@ -33,6 +35,7 @@ class LocalInventoryRepository implements InventoryRepository {
   List<Sale> _sales = [];
   List<Expense> _expenses = [];
   List<RawMaterial> _rawMaterials = [];
+  List<ProductionBatch> _productionBatches = [];
   late AppSettings _settings;
 
   final _productsCtrl = StreamController<List<Product>>.broadcast();
@@ -43,6 +46,7 @@ class LocalInventoryRepository implements InventoryRepository {
   final _expensesCtrl = StreamController<List<Expense>>.broadcast();
   final _settingsCtrl = StreamController<AppSettings>.broadcast();
   final _rawMaterialsCtrl = StreamController<List<RawMaterial>>.broadcast();
+  final _batchesCtrl = StreamController<List<ProductionBatch>>.broadcast();
 
   LocalInventoryRepository({this.localAccountName = 'Comercio Local'}) {
     _settings = AppSettings(
@@ -67,6 +71,7 @@ class LocalInventoryRepository implements InventoryRepository {
     _expensesCtrl.add(List.unmodifiable(_expenses));
     _settingsCtrl.add(_settings);
     _rawMaterialsCtrl.add(List.unmodifiable(_rawMaterials));
+    _batchesCtrl.add(List.unmodifiable(_productionBatches));
   }
 
   Future<void> _loadFromDisk() async {
@@ -92,6 +97,7 @@ class LocalInventoryRepository implements InventoryRepository {
       _sales = _jsonList(root['sales']).map(Sale.fromLocalJson).toList();
       _expenses = _jsonList(root['expenses']).map(Expense.fromLocalJson).toList();
       _rawMaterials = _jsonList(root['rawMaterials']).map(RawMaterial.fromLocalJson).toList();
+      _productionBatches = _jsonList(root['productionBatches']).map(ProductionBatch.fromLocalJson).toList();
       final s = root['settings'];
       if (s is Map<String, dynamic>) {
         _settings = AppSettings.fromLocalJson(s, localAccountName: localAccountName);
@@ -130,6 +136,7 @@ class LocalInventoryRepository implements InventoryRepository {
         'sales': _sales.map((s) => s.toLocalJson()).toList(),
         'expenses': _expenses.map((e) => e.toLocalJson()).toList(),
         'rawMaterials': _rawMaterials.map((m) => m.toLocalJson()).toList(),
+        'productionBatches': _productionBatches.map((b) => b.toLocalJson()).toList(),
         'settings': _settings.toLocalJson(),
       };
       await _file.writeAsString(const JsonEncoder.withIndent('  ').convert(root));
@@ -440,6 +447,120 @@ class LocalInventoryRepository implements InventoryRepository {
       _products[pIdx] = _products[pIdx]
           .copyWith(currentStock: _products[pIdx].currentStock + units);
     }
+    if (product.recipe.isNotEmpty) {
+      _addBatchLocal(
+        targetType: 'product',
+        targetId: product.id,
+        targetName: product.name,
+        quantity: units,
+        unit: product.unit,
+        shelfLifeDays: product.shelfLifeDays,
+      );
+    }
+    _emitAll();
+    await _persist();
+  }
+
+  // -------------------------------------------------------------
+  // Production batches
+  // -------------------------------------------------------------
+  void _addBatchLocal({
+    required String targetType,
+    required String targetId,
+    required String targetName,
+    required double quantity,
+    required String unit,
+    required int shelfLifeDays,
+  }) {
+    final now = DateTime.now();
+    _productionBatches.add(ProductionBatch(
+      id: _uuid.v4(),
+      userId: 'local_account',
+      targetType: targetType,
+      targetId: targetId,
+      targetName: targetName,
+      quantity: quantity,
+      remaining: quantity,
+      unit: unit,
+      producedAt: Timestamp.fromDate(now),
+      expiresAt: shelfLifeDays > 0
+          ? Timestamp.fromDate(now.add(Duration(days: shelfLifeDays)))
+          : null,
+    ));
+  }
+
+  @override
+  Stream<List<ProductionBatch>> observeProductionBatches() async* {
+    yield List.unmodifiable(_productionBatches);
+    yield* _batchesCtrl.stream;
+  }
+
+  @override
+  Future<void> addProductionBatch(ProductionBatch batch) async {
+    _productionBatches.add(batch.copyWith(
+        id: batch.id.isEmpty ? _uuid.v4() : batch.id,
+        discardedAt: null));
+    _emitAll();
+    await _persist();
+  }
+
+  @override
+  Future<void> discardBatch(ProductionBatch batch, double quantity) async {
+    final idx = _productionBatches.indexWhere((b) => b.id == batch.id);
+    if (idx < 0) return;
+    final newRemaining =
+        (batch.remaining - quantity).clamp(0.0, double.infinity);
+    final fullyDiscarded = newRemaining <= 0;
+    _productionBatches[idx] = batch.copyWith(
+      remaining: newRemaining,
+      discarded: fullyDiscarded,
+      discardedAt:
+          fullyDiscarded ? Timestamp.fromDate(DateTime.now()) : batch.discardedAt,
+    );
+    if (batch.targetType == 'material') {
+      final mIdx = _rawMaterials.indexWhere((m) => m.id == batch.targetId);
+      if (mIdx >= 0) {
+        _rawMaterials[mIdx] = _rawMaterials[mIdx].copyWith(
+            currentStock: (_rawMaterials[mIdx].currentStock - quantity)
+                .clamp(0.0, double.infinity));
+      }
+    } else {
+      final pIdx = _products.indexWhere((p) => p.id == batch.targetId);
+      if (pIdx >= 0) {
+        _products[pIdx] = _products[pIdx].copyWith(
+            currentStock: (_products[pIdx].currentStock - quantity)
+                .clamp(0.0, double.infinity));
+      }
+    }
+    _emitAll();
+    await _persist();
+  }
+
+  @override
+  Future<void> produceMaterialBatch(
+      RawMaterial material, List<RawMaterial> materials, double units) async {
+    for (final item in material.recipe) {
+      final idx =
+          _rawMaterials.indexWhere((m) => m.id == item.materialId);
+      if (idx < 0) continue;
+      final m = _rawMaterials[idx];
+      _rawMaterials[idx] = m.copyWith(
+          currentStock:
+              (m.currentStock - item.quantity * units).clamp(0.0, double.infinity));
+    }
+    final mIdx = _rawMaterials.indexWhere((m) => m.id == material.id);
+    if (mIdx >= 0) {
+      _rawMaterials[mIdx] = _rawMaterials[mIdx]
+          .copyWith(currentStock: _rawMaterials[mIdx].currentStock + units);
+    }
+    _addBatchLocal(
+      targetType: 'material',
+      targetId: material.id,
+      targetName: material.name,
+      quantity: units,
+      unit: material.unit,
+      shelfLifeDays: material.shelfLifeDays,
+    );
     _emitAll();
     await _persist();
   }

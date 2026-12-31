@@ -14,6 +14,28 @@ double recipeCost(List<RecipeItem> recipe, List<RawMaterial> materials) {
 RawMaterial? _materialById(List<RawMaterial> materials, String id) =>
     materials.where((m) => m.id == id).firstOrNull;
 
+/// Detecta si [materialId] puede elaborarse sin usar otras materias primas
+/// que terminen refiriéndose a sí misma (auto-referencia o ciclos A→B→A).
+bool hasRecipeCycle(String materialId, List<RawMaterial> materials) {
+  final visiting = <String>{};
+
+  bool visit(String id) {
+    if (visiting.contains(id)) return true;
+    final m = _materialById(materials, id);
+    if (m == null || m.recipe.isEmpty) return false;
+    visiting.add(id);
+    for (final item in m.recipe) {
+      if (item.materialId == id || visit(item.materialId)) {
+        return true;
+      }
+    }
+    visiting.remove(id);
+    return false;
+  }
+
+  return visit(materialId);
+}
+
 enum RecipeIssueKind { missingMaterial, invalidQuantity, insufficient }
 
 /// Incidencia de un ingrediente para producir [units] unidades.

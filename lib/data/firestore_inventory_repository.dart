@@ -5,6 +5,7 @@ import '../models/app_settings.dart';
 import '../models/client.dart';
 import '../models/expense.dart';
 import '../models/product.dart';
+import '../models/production_batch.dart';
 import '../models/purchase_order.dart';
 import '../models/raw_material.dart';
 import '../models/sale.dart';
@@ -328,6 +329,119 @@ class FirestoreInventoryRepository implements InventoryRepository {
       'currentStock': product.currentStock + units,
       'updatedAt': FieldValue.serverTimestamp(),
     });
+    if (product.recipe.isNotEmpty) {
+      await addProductionBatch(_newBatch(
+        targetType: 'product',
+        targetId: product.id,
+        targetName: product.name,
+        quantity: units,
+        unit: product.unit,
+        shelfLifeDays: product.shelfLifeDays,
+      ));
+    }
+  }
+
+  // -------------------------------------------------------------
+  // Production batches
+  // -------------------------------------------------------------
+  ProductionBatch _newBatch({
+    required String targetType,
+    required String targetId,
+    required String targetName,
+    required double quantity,
+    required String unit,
+    required int shelfLifeDays,
+  }) {
+    final now = Timestamp.now();
+    return ProductionBatch(
+      targetType: targetType,
+      targetId: targetId,
+      targetName: targetName,
+      quantity: quantity,
+      remaining: quantity,
+      unit: unit,
+      producedAt: now,
+      expiresAt: shelfLifeDays > 0
+          ? Timestamp.fromMillisecondsSinceEpoch(
+              now.millisecondsSinceEpoch + shelfLifeDays * 86400000)
+          : null,
+    );
+  }
+
+  @override
+  Stream<List<ProductionBatch>> observeProductionBatches() {
+    final uid = requireUserId();
+    return _col(uid, 'productionBatches')
+        .snapshots()
+        .map((s) => s.docs.map(ProductionBatch.fromSnapshot).toList());
+  }
+
+  @override
+  Future<void> addProductionBatch(ProductionBatch batch) async {
+    final uid = requireUserId();
+    await _col(uid, 'productionBatches').doc().set(
+          batch.toMap()
+            ..['userId'] = uid
+            ..['producedAt'] = batch.producedAt ?? Timestamp.now(),
+        );
+  }
+
+  @override
+  Future<void> discardBatch(ProductionBatch batch, double quantity) async {
+    final uid = requireUserId();
+    final newRemaining = (batch.remaining - quantity).clamp(0.0, double.infinity);
+    final fullyDiscarded = newRemaining <= 0;
+    await _col(uid, 'productionBatches').doc(batch.id).update({
+      'remaining': newRemaining,
+      'discarded': fullyDiscarded,
+      'discardedAt': fullyDiscarded ? Timestamp.now() : batch.discardedAt,
+    });
+    if (batch.targetType == 'material') {
+      final m = await _col(uid, 'rawMaterials').doc(batch.targetId).get();
+      if (m.exists) {
+        final stock = (m.data()?['currentStock'] as num?)?.toDouble() ?? 0;
+        await _col(uid, 'rawMaterials').doc(batch.targetId).update({
+          'currentStock': (stock - quantity).clamp(0.0, double.infinity),
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      }
+    } else {
+      final p = await _col(uid, 'products').doc(batch.targetId).get();
+      if (p.exists) {
+        final stock = (p.data()?['currentStock'] as num?)?.toDouble() ?? 0;
+        await _col(uid, 'products').doc(batch.targetId).update({
+          'currentStock': (stock - quantity).clamp(0.0, double.infinity),
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      }
+    }
+  }
+
+  @override
+  Future<void> produceMaterialBatch(
+      RawMaterial material, List<RawMaterial> materials, double units) async {
+    final uid = requireUserId();
+    for (final item in material.recipe) {
+      final m = materials.where((x) => x.id == item.materialId).firstOrNull;
+      if (m == null) continue;
+      final used = item.quantity * units;
+      await _col(uid, 'rawMaterials').doc(m.id).update({
+        'currentStock': (m.currentStock - used).clamp(0.0, double.infinity),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    }
+    await _col(uid, 'rawMaterials').doc(material.id).update({
+      'currentStock': material.currentStock + units,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    await addProductionBatch(_newBatch(
+      targetType: 'material',
+      targetId: material.id,
+      targetName: material.name,
+      quantity: units,
+      unit: material.unit,
+      shelfLifeDays: material.shelfLifeDays,
+    ));
   }
 
   // -------------------------------------------------------------
@@ -365,6 +479,7 @@ class FirestoreInventoryRepository implements InventoryRepository {
     List<Sale> sales = const [],
     List<Expense> expenses = const [],
     List<RawMaterial> rawMaterials = const [],
+    List<ProductionBatch> productionBatches = const [],
     AppSettings? settings,
   }) async {
     final uid = requireUserId();
@@ -411,6 +526,10 @@ class FirestoreInventoryRepository implements InventoryRepository {
     }
     for (final m in rawMaterials) {
       put('rawMaterials', m.id, m.toMap()..['userId'] = uid);
+      if (ops >= 400) await flush();
+    }
+    for (final b in productionBatches) {
+      put('productionBatches', b.id, b.toMap()..['userId'] = uid);
       if (ops >= 400) await flush();
     }
     if (settings != null) {

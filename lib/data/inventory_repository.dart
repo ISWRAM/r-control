@@ -2,6 +2,7 @@ import '../models/app_settings.dart';
 import '../models/client.dart';
 import '../models/expense.dart';
 import '../models/product.dart';
+import '../models/production_batch.dart';
 import '../models/purchase_order.dart';
 import '../models/raw_material.dart';
 import '../models/sale.dart';
@@ -48,6 +49,19 @@ abstract class InventoryRepository {
   /// y suma [units] al stock del producto.
   Future<void> produceBatch(
       Product product, List<RawMaterial> materials, double units);
+
+  Stream<List<ProductionBatch>> observeProductionBatches();
+  Future<void> addProductionBatch(ProductionBatch batch);
+
+  /// Descarta [quantity] de un lote: reduce el stock del objetivo
+  /// (material o producto) y el `remaining` del lote.
+  Future<void> discardBatch(ProductionBatch batch, double quantity);
+
+  /// Fabrica un preparado (materia prima con receta): valida ingredientes,
+  /// descuenta su stock directo, suma al stock del material y crea lote con
+  /// su caducidad.
+  Future<void> produceMaterialBatch(
+      RawMaterial material, List<RawMaterial> materials, double units);
 
   Stream<AppSettings> observeSettings();
   Future<void> saveSettings(AppSettings settings);

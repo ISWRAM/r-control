@@ -6,7 +6,9 @@ import '../../models/raw_material.dart';
 import '../../providers/providers.dart';
 import '../../util/app_sheet.dart';
 import '../../util/csv_export.dart';
+import '../../util/production_utils.dart';
 import '../../util/recipe_utils.dart';
+import '../batches/batches_sheet.dart';
 import '../pos/barcode_scanner_screen.dart';
 import '../pos/pos_screen.dart' show prefilledBarcodeProvider;
 
@@ -101,6 +103,8 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
         text: existing?.minStock.toStringAsFixed(0) ?? '5');
     final durationCtrl = TextEditingController(text: existing?.estimatedDuration ?? '');
     final warrantyCtrl = TextEditingController(text: existing?.warrantyText ?? '');
+    final shelfDaysCtrl =
+        TextEditingController(text: '${existing?.shelfLifeDays ?? 0}');
     final suppliers = ref.read(suppliersProvider).value ?? const [];
     String? supplierId = existing?.supplierId.isNotEmpty == true ? existing!.supplierId : null;
     // Receta: ingredientes de materia prima por unidad de producto.
@@ -372,6 +376,12 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
                       value: madeToOrder,
                       onChanged: (v) => setState(() => madeToOrder = v),
                     ),
+                    TextField(
+                      controller: shelfDaysCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                          labelText: 'Días de caducidad (0 = no caduca)'),
+                    ),
                   ],
                 ] else ...[
                   TextField(controller: durationCtrl, decoration: const InputDecoration(labelText: 'Duración estimada (ej. 1.5 hrs)')),
@@ -409,6 +419,9 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
             : (double.tryParse(costCtrl.text) ?? 0),
         recipe: isService ? const [] : recipe,
         madeToOrder: made,
+        shelfLifeDays: usesRecipe
+            ? (int.tryParse(shelfDaysCtrl.text) ?? 0).clamp(0, 3650)
+            : 0,
         salePrice: double.tryParse(priceCtrl.text) ?? 0,
         currentStock: isService
             ? 0
@@ -443,6 +456,8 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
     });
 
     final productsAsync = ref.watch(productsProvider);
+    final batches = ref.watch(productionBatchesProvider).value ?? const [];
+    final now = DateTime.now();
     final cur = ref.watch(settingsProvider).value?.currencySymbol ?? r'$';
 
     return Scaffold(
@@ -548,11 +563,23 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
                             leading: Icon(p.isService ? Icons.build : Icons.inventory_2,
                                 color: p.isLowStock ? Colors.red : null),
                             title: Text(p.name),
-                            subtitle: Text(p.isService
-                                ? [p.category, p.estimatedDuration]
-                                    .where((s) => s.isNotEmpty)
-                                    .join(' • ')
-                                : 'Stock ${_fmt(p.currentStock)} ${p.unit} • mín ${_fmt(p.minStock)}'),
+                            subtitle: Builder(builder: (_) {
+                              final legend =
+                                  activeExpiryLegend(batches, p.id, now);
+                              final base = p.isService
+                                  ? [p.category, p.estimatedDuration]
+                                      .where((s) => s.isNotEmpty)
+                                      .join(' • ')
+                                  : 'Stock ${_fmt(p.currentStock)} ${p.unit} • mín ${_fmt(p.minStock)}';
+                              return Text(
+                                legend != null ? '$base • ${legend.label}' : base,
+                                style: legend != null
+                                    ? TextStyle(
+                                        color: legend.color,
+                                        fontWeight: FontWeight.w600)
+                                    : null,
+                              );
+                            }),
                             trailing: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -574,6 +601,11 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
                                       _confirmDelete(p);
                                     } else if (v == 'produce') {
                                       _produceBatch(p);
+                                    } else if (v == 'batches') {
+                                      showBatchesSheet(context, ref,
+                                          targetType: 'product',
+                                          targetId: p.id,
+                                          title: 'Lotes: ${p.name}');
                                     }
                                   },
                                   itemBuilder: (_) => [
@@ -581,6 +613,10 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
                                       const PopupMenuItem(
                                           value: 'produce',
                                           child: Text('Producir lote')),
+                                    if (p.recipe.isNotEmpty)
+                                      const PopupMenuItem(
+                                          value: 'batches',
+                                          child: Text('Lotes y caducidad')),
                                     const PopupMenuItem(
                                         value: 'duplicate',
                                         child: Text('Duplicar')),
@@ -607,6 +643,8 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
   /// descuenta los ingredientes y suma el lote al stock del producto.
   Future<void> _produceBatch(Product p) async {
     final materials = ref.read(rawMaterialsProvider).value ?? const <RawMaterial>[];
+    final batches =
+        ref.read(productionBatchesProvider).value ?? const [];
     final unitsCtrl = TextEditingController(text: '1');
 
     final saved = await showAppSheet<bool>(
@@ -652,6 +690,30 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
                     'No se puede preparar:\n${issues.map((e) => '• ${e.message}').join('\n')}',
                     style: const TextStyle(
                         color: Colors.red, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              // Advertencia de ingredientes por vencer/vencidos.
+              for (final item in p.recipe)
+                Builder(builder: (_) {
+                  final legend = activeExpiryLegend(batches, item.materialId, DateTime.now());
+                  if (legend == null) return const SizedBox.shrink();
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      '⚠ ${legend.label} de un ingrediente',
+                      style: TextStyle(
+                          fontSize: 11,
+                          color: legend.color,
+                          fontWeight: FontWeight.w600),
+                    ),
+                  );
+                }),
+              if (p.shelfLifeDays > 0)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    'Este producto caduca en ${p.shelfLifeDays} días.',
+                    style: const TextStyle(fontSize: 11),
                   ),
                 ),
               const SizedBox(height: 8),

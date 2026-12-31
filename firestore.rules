@@ -29,7 +29,8 @@ service cloud.firestore {
              (!('isService' in data) || data.isService == null || data.isService is bool) &&
              (!('estimatedDuration' in data) || data.estimatedDuration == null || (data.estimatedDuration is string && data.estimatedDuration.size() <= 100)) &&
              (!('warrantyText' in data) || data.warrantyText == null || (data.warrantyText is string && data.warrantyText.size() <= 200)) &&
-             (!('madeToOrder' in data) || data.madeToOrder == null || data.madeToOrder is bool);
+             (!('madeToOrder' in data) || data.madeToOrder == null || data.madeToOrder is bool) &&
+             (!('shelfLifeDays' in data) || data.shelfLifeDays == null || (data.shelfLifeDays is number && data.shelfLifeDays >= 0));
     }
 
     function isValidClient(data) {
@@ -101,7 +102,23 @@ service cloud.firestore {
              (!('supplierName' in data) || data.supplierName == null || (data.supplierName is string && data.supplierName.size() <= 150)) &&
              (!('barcode' in data) || data.barcode == null || (data.barcode is string && data.barcode.size() <= 256)) &&
              (!('availableForSale' in data) || data.availableForSale == null || data.availableForSale is bool) &&
-             (!('salePrice' in data) || data.salePrice == null || data.salePrice is number);
+             (!('salePrice' in data) || data.salePrice == null || data.salePrice is number) &&
+             (!('recipe' in data) || data.recipe == null || (data.recipe is list && data.recipe.size() <= 200)) &&
+             (!('shelfLifeDays' in data) || data.shelfLifeDays == null || (data.shelfLifeDays is number && data.shelfLifeDays >= 0));
+    }
+
+    function isValidProductionBatch(data) {
+      return data.userId is string &&
+             data.targetType is string && (data.targetType == 'material' || data.targetType == 'product') &&
+             data.targetId is string && data.targetId.size() <= 128 &&
+             data.targetName is string && data.targetName.size() <= 150 &&
+             data.quantity is number && data.quantity >= 0 &&
+             data.remaining is number && data.remaining >= 0 &&
+             data.unit is string && data.unit.size() <= 20 &&
+             data.producedAt is timestamp &&
+             (!('expiresAt' in data) || data.expiresAt == null || data.expiresAt is timestamp) &&
+             data.discarded is bool &&
+             (!('discardedAt' in data) || data.discardedAt == null || data.discardedAt is timestamp);
     }
 
     function isValidSettings(data) {
@@ -238,6 +255,20 @@ service cloud.firestore {
                          request.resource.data.userId == resource.data.userId &&
                          request.resource.data.createdAt == resource.data.createdAt &&
                          isValidRawMaterial(request.resource.data);
+      }
+
+      match /productionBatches/{batchId} {
+        allow get, list, delete: if isSignedIn() && request.auth.uid == userId;
+        allow create: if isSignedIn() &&
+                         request.auth.uid == userId &&
+                         isValidId(batchId) &&
+                         request.resource.data.userId == userId &&
+                         request.resource.data.producedAt <= request.time &&
+                         isValidProductionBatch(request.resource.data);
+        allow update: if isSignedIn() &&
+                         request.auth.uid == userId &&
+                         request.resource.data.userId == resource.data.userId &&
+                         isValidProductionBatch(request.resource.data);
       }
 
       match /settings/{settingsId} {

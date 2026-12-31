@@ -16,6 +16,8 @@ class RawMaterial {
   final String barcode;
   final bool availableForSale;
   final double salePrice;
+  final List<RecipeItem> recipe;
+  final int shelfLifeDays;
   final Timestamp? createdAt;
   final Timestamp? updatedAt;
 
@@ -30,11 +32,16 @@ class RawMaterial {
     this.barcode = '',
     this.availableForSale = false,
     this.salePrice = 0.0,
+    this.recipe = const [],
+    this.shelfLifeDays = 0,
     this.createdAt,
     this.updatedAt,
   });
 
   static const units = ['pza', 'g', 'ml'];
+
+  /// True si es un preparado elaborado con otras materias primas.
+  bool get isPrepared => recipe.isNotEmpty;
 
   factory RawMaterial.fromSnapshot(DocumentSnapshot<Map<String, dynamic>> doc) {
     final d = doc.data() ?? const <String, dynamic>{};
@@ -49,6 +56,10 @@ class RawMaterial {
       barcode: d['barcode'] as String? ?? '',
       availableForSale: d['availableForSale'] as bool? ?? false,
       salePrice: (d['salePrice'] as num?)?.toDouble() ?? 0.0,
+      recipe: (d['recipe'] as List<dynamic>? ?? const [])
+          .map((e) => RecipeItem.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList(),
+      shelfLifeDays: (d['shelfLifeDays'] as num?)?.toInt() ?? 0,
       createdAt: d['createdAt'] as Timestamp?,
       updatedAt: d['updatedAt'] as Timestamp?,
     );
@@ -65,6 +76,10 @@ class RawMaterial {
         barcode: d['barcode'] as String? ?? '',
         availableForSale: d['availableForSale'] as bool? ?? false,
         salePrice: (d['salePrice'] as num?)?.toDouble() ?? 0.0,
+        recipe: (d['recipe'] as List<dynamic>? ?? const [])
+            .map((e) => RecipeItem.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList(),
+        shelfLifeDays: (d['shelfLifeDays'] as num?)?.toInt() ?? 0,
       );
 
   Map<String, dynamic> toMap() => {
@@ -77,6 +92,8 @@ class RawMaterial {
         if (barcode.isNotEmpty) 'barcode': barcode,
         'availableForSale': availableForSale,
         if (salePrice > 0) 'salePrice': salePrice,
+        if (recipe.isNotEmpty) 'recipe': recipe.map((e) => e.toJson()).toList(),
+        if (shelfLifeDays > 0) 'shelfLifeDays': shelfLifeDays,
       };
 
   Map<String, dynamic> toLocalJson() => {
@@ -89,6 +106,8 @@ class RawMaterial {
         'barcode': barcode,
         'availableForSale': availableForSale,
         'salePrice': salePrice,
+        'recipe': recipe.map((e) => e.toJson()).toList(),
+        'shelfLifeDays': shelfLifeDays,
       };
 
   RawMaterial copyWith({
@@ -101,6 +120,8 @@ class RawMaterial {
     String? barcode,
     bool? availableForSale,
     double? salePrice,
+    List<RecipeItem>? recipe,
+    int? shelfLifeDays,
   }) =>
       RawMaterial(
         id: id ?? this.id,
@@ -113,6 +134,8 @@ class RawMaterial {
         barcode: barcode ?? this.barcode,
         availableForSale: availableForSale ?? this.availableForSale,
         salePrice: salePrice ?? this.salePrice,
+        recipe: recipe ?? this.recipe,
+        shelfLifeDays: shelfLifeDays ?? this.shelfLifeDays,
         createdAt: createdAt,
         updatedAt: updatedAt,
       );

@@ -4,10 +4,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/raw_material.dart';
 import '../../providers/providers.dart';
 import '../../util/app_sheet.dart';
+import '../../util/production_utils.dart';
+import '../../util/recipe_utils.dart';
+import '../batches/batches_sheet.dart';
 import '../pos/barcode_scanner_screen.dart';
 
 /// Materia prima para recetas: stock por unidad base (pza/g/ml), costo por
-/// unidad calculado en cada compra y seguimiento de existencias.
+/// unidad calculado en cada compra, preparados con receta propia y lotes
+/// con caducidad (perecederos).
 class RawMaterialsScreen extends ConsumerWidget {
   const RawMaterialsScreen({super.key});
 
@@ -46,123 +50,240 @@ class RawMaterialsScreen extends ConsumerWidget {
             : '');
     final qtyCtrl = TextEditingController();
     final costCtrl = TextEditingController();
+    final shelfDaysCtrl =
+        TextEditingController(text: '${existing?.shelfLifeDays ?? 0}');
     final cur = ref.read(settingsProvider).value?.currencySymbol ?? r'$';
     String unit = existing?.unit ?? 'g';
     var forSale = existing?.availableForSale ?? false;
+    var usesRecipe = existing?.isPrepared ?? false;
+    final recipeEdits = <({String? materialId, TextEditingController qtyCtrl})>[
+      for (final item in existing?.recipe ?? const <RecipeItem>[])
+        (
+          materialId: item.materialId,
+          qtyCtrl: TextEditingController(
+              text: item.quantity == item.quantity.roundToDouble()
+                  ? item.quantity.toInt().toString()
+                  : item.quantity.toString())
+        ),
+    ];
+
+    List<RecipeItem> draftRecipe() => [
+          for (final e in recipeEdits)
+            if (e.materialId != null && (double.tryParse(e.qtyCtrl.text) ?? 0) > 0)
+              RecipeItem(
+                  materialId: e.materialId!,
+                  quantity: double.parse(e.qtyCtrl.text)),
+        ];
 
     final saved = await showAppSheet<bool>(
       context: context,
       title: existing == null ? 'Nueva materia prima' : 'Editar materia prima',
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setState) {
-          final initialQty = double.tryParse(qtyCtrl.text) ?? 0;
-          final initialCost = double.tryParse(costCtrl.text) ?? 0;
-          final initialUnitCost =
-              initialQty > 0 ? initialCost / initialQty : (existing?.unitCost ?? 0);
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'Nombre (ej. Camarón, Limón, Chile)')),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                initialValue: unit,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                    labelText: 'Unidad base (stock y recetas)'),
-                items: const [
-                  DropdownMenuItem(value: 'pza', child: Text('Piezas (pza)')),
-                  DropdownMenuItem(value: 'g', child: Text('Gramos (g)')),
-                  DropdownMenuItem(value: 'ml', child: Text('Mililitros (ml)')),
-                ],
-                onChanged: (v) => setState(() => unit = v ?? 'g'),
-              ),
-              TextField(
-                  controller: supplierCtrl,
-                  decoration:
-                      const InputDecoration(labelText: 'Proveedor (opcional)')),
-              const SizedBox(height: 8),
-              TextField(
-                controller: barcodeCtrl,
-                decoration: InputDecoration(
-                  labelText: 'Código de barras / QR (opcional)',
-                  suffixIcon: IconButton(
-                    key: const Key('material_scan_button'),
-                    tooltip: 'Escanear',
-                    icon: const Icon(Icons.qr_code_scanner),
-                    onPressed: () async {
-                      final code = await Navigator.of(ctx).push<String>(
-                          MaterialPageRoute(
-                              builder: (_) => const BarcodeScannerScreen()));
-                      if (code != null && ctx.mounted) {
-                        setState(() => barcodeCtrl.text = code.trim());
-                      }
-                    },
+      builder: (ctx) => Consumer(
+        builder: (ctx, ref, _) {
+          final liveMaterials =
+              ref.watch(rawMaterialsProvider).value ?? const <RawMaterial>[];
+          return StatefulBuilder(
+            builder: (ctx, setState) {
+              final initialQty = double.tryParse(qtyCtrl.text) ?? 0;
+              final initialCost = double.tryParse(costCtrl.text) ?? 0;
+              final initialUnitCost = initialQty > 0
+                  ? initialCost / initialQty
+                  : (existing?.unitCost ?? 0);
+              final draft = draftRecipe();
+              final preparedCost = recipeCost(draft, liveMaterials);
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                      controller: nameCtrl,
+                      decoration: const InputDecoration(
+                          labelText: 'Nombre (ej. Camarón, Limón, Chile)')),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    initialValue: unit,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                        labelText: 'Unidad base (stock y recetas)'),
+                    items: const [
+                      DropdownMenuItem(value: 'pza', child: Text('Piezas (pza)')),
+                      DropdownMenuItem(value: 'g', child: Text('Gramos (g)')),
+                      DropdownMenuItem(value: 'ml', child: Text('Mililitros (ml)')),
+                    ],
+                    onChanged: (v) => setState(() => unit = v ?? 'g'),
                   ),
-                ),
-              ),
-              if (existing == null) ...[
-                const Divider(height: 20),
-                Text(
-                  'Primera compra (opcional)',
-                  style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      color: Theme.of(ctx).colorScheme.primary),
-                ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                          controller: qtyCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: InputDecoration(
-                              labelText: 'Cantidad ($unit)',
-                              hintText: unit == 'g'
-                                  ? 'Ej. 1000 para 1 kg'
-                                  : unit == 'ml'
-                                      ? 'Ej. 1000 para 1 L'
-                                      : 'Ej. 50 piezas'),
-                          onChanged: (_) => setState(() {})),
+                  TextField(
+                      controller: supplierCtrl,
+                      decoration:
+                          const InputDecoration(labelText: 'Proveedor (opcional)')),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: barcodeCtrl,
+                    decoration: InputDecoration(
+                      labelText: 'Código de barras / QR (opcional)',
+                      suffixIcon: IconButton(
+                        key: const Key('material_scan_button'),
+                        tooltip: 'Escanear',
+                        icon: const Icon(Icons.qr_code_scanner),
+                        onPressed: () async {
+                          final code = await Navigator.of(ctx).push<String>(
+                              MaterialPageRoute(
+                                  builder: (_) => const BarcodeScannerScreen()));
+                          if (code != null && ctx.mounted) {
+                            setState(() => barcodeCtrl.text = code.trim());
+                          }
+                        },
+                      ),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                          controller: costCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration:
-                              InputDecoration(labelText: 'Costo total ($cur)'),
-                          onChanged: (_) => setState(() {})),
+                  ),
+                  const Divider(height: 20),
+                  SwitchListTile(
+                    key: const Key('prepared_switch'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Preparado (elaborado con otras materias primas)'),
+                    subtitle: const Text(
+                        'Combina materias primas, se fabrica y puede tener caducidad',
+                        style: TextStyle(fontSize: 11)),
+                    value: usesRecipe,
+                    onChanged: (v) => setState(() {
+                      usesRecipe = v;
+                      if (!v) recipeEdits.clear();
+                    }),
+                  ),
+                  if (usesRecipe) ...[
+                    for (var i = 0; i < recipeEdits.length; i++)
+                      Row(
+                        children: [
+                          Expanded(
+                            flex: 3,
+                            child: DropdownButtonFormField<String>(
+                              initialValue: recipeEdits[i].materialId,
+                              isExpanded: true,
+                              decoration:
+                                  const InputDecoration(labelText: 'Ingrediente'),
+                              items: liveMaterials
+                                  .where((m) => m.id != (existing?.id ?? ''))
+                                  .map((m) => DropdownMenuItem(
+                                      value: m.id,
+                                      child: Text(
+                                          '${m.name}${m.isPrepared ? ' (preparado)' : ''} (${m.unit})',
+                                          overflow: TextOverflow.ellipsis)))
+                                  .toList(),
+                              onChanged: (v) => setState(() =>
+                                  recipeEdits[i] = (
+                                    materialId: v,
+                                    qtyCtrl: recipeEdits[i].qtyCtrl
+                                  )),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            flex: 2,
+                            child: TextField(
+                              controller: recipeEdits[i].qtyCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration:
+                                  const InputDecoration(labelText: 'Cant.'),
+                              onChanged: (_) => setState(() {}),
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.remove_circle_outline,
+                                size: 20),
+                            onPressed: () =>
+                                setState(() => recipeEdits.removeAt(i)),
+                          ),
+                        ],
+                      ),
+                    TextButton.icon(
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('Agregar ingrediente'),
+                      onPressed: () => setState(() => recipeEdits.add(
+                          (materialId: null,
+                              qtyCtrl: TextEditingController(text: '1')))),
                     ),
+                    TextField(
+                      controller: shelfDaysCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                          labelText: 'Días de caducidad (0 = no caduca)'),
+                    ),
+                    if (draft.isNotEmpty)
+                      Text(
+                        'Costo por $unit: $cur${preparedCost.toStringAsFixed(4)} (calculado por receta)',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 12),
+                      ),
+                    for (final issue in recipeIssues(draft, liveMaterials))
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text('• ${issue.message}',
+                            style: const TextStyle(
+                                fontSize: 11,
+                                color: Colors.red,
+                                fontWeight: FontWeight.w600)),
+                      ),
+                  ] else if (existing == null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      'Primera compra (opcional)',
+                      style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: Theme.of(ctx).colorScheme.primary),
+                    ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                              controller: qtyCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: InputDecoration(
+                                  labelText: 'Cantidad ($unit)',
+                                  hintText: unit == 'g'
+                                      ? 'Ej. 1000 para 1 kg'
+                                      : unit == 'ml'
+                                          ? 'Ej. 1000 para 1 L'
+                                          : 'Ej. 50 piezas'),
+                              onChanged: (_) => setState(() {})),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                              controller: costCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration:
+                                  InputDecoration(labelText: 'Costo total ($cur)'),
+                              onChanged: (_) => setState(() {})),
+                        ),
+                      ],
+                    ),
+                    if (initialUnitCost > 0)
+                      Text(
+                        'Costo por $unit: $cur${initialUnitCost.toStringAsFixed(4)}',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 12),
+                      ),
                   ],
-                ),
-                if (initialUnitCost > 0)
-                  Text(
-                    'Costo por $unit: $cur${initialUnitCost.toStringAsFixed(4)}',
-                    style: const TextStyle(
-                        fontWeight: FontWeight.bold, fontSize: 12),
+                  const Divider(height: 16),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Disponible para venta en el menú'),
+                    subtitle: Text(
+                        'Aparece como artículo vendible en la pantalla de Venta'
+                        '${forSale && (usesRecipe ? preparedCost : initialUnitCost) > 0 ? ' • Costo por $unit: $cur${(usesRecipe ? preparedCost : initialUnitCost).toStringAsFixed(4)}' : ''}',
+                        style: const TextStyle(fontSize: 11)),
+                    value: forSale,
+                    onChanged: (v) => setState(() => forSale = v),
                   ),
-              ],
-              const Divider(height: 20),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Disponible para venta en el menú'),
-                subtitle: Text(
-                    'Aparece como artículo vendible en la pantalla de Venta'
-                    '${forSale && initialUnitCost > 0 ? ' • Costo por $unit: $cur${initialUnitCost.toStringAsFixed(4)}' : ''}',
-                    style: const TextStyle(fontSize: 11)),
-                value: forSale,
-                onChanged: (v) => setState(() => forSale = v),
-              ),
-              if (forSale)
-                TextField(
-                  controller: salePriceCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                      labelText: 'Precio de venta por unidad'),
-                ),
-            ],
+                  if (forSale)
+                    TextField(
+                      controller: salePriceCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                          labelText: 'Precio de venta por unidad'),
+                    ),
+                ],
+              );
+            },
           );
         },
       ),
@@ -197,9 +318,34 @@ class RawMaterialsScreen extends ConsumerWidget {
               'El código ya pertenece a "${duplicate.name}" — ábrelo desde la lista')));
       return;
     }
+
+    final latestMaterials =
+        ref.read(rawMaterialsProvider).value ?? const <RawMaterial>[];
+    final draft = usesRecipe ? draftRecipe() : const <RecipeItem>[];
+    if (usesRecipe && draft.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Agrega al menos un ingrediente a la receta')));
+      return;
+    }
+    // Anti-ciclos: un preparado no puede usarse a sí mismo ni formar ciclos.
+    if (usesRecipe && existing != null) {
+      final candidates = [
+        for (final m in latestMaterials)
+          if (m.id == existing.id)
+            existing.copyWith(recipe: draft)
+          else
+            m,
+      ];
+      if (hasRecipeCycle(existing.id, candidates)) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('No puede usarse a sí misma ni formar ciclos')));
+        return;
+      }
+    }
     final initialQty = double.tryParse(qtyCtrl.text) ?? 0;
     final initialCost = double.tryParse(costCtrl.text) ?? 0;
-    if (existing == null &&
+    if (!usesRecipe &&
+        existing == null &&
         (qtyCtrl.text.trim().isNotEmpty || costCtrl.text.trim().isNotEmpty) &&
         initialQty <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -209,24 +355,28 @@ class RawMaterialsScreen extends ConsumerWidget {
 
     final repo = await ref.read(repositoryProvider.future);
     try {
-      final unitCost = existing != null
-          ? existing.unitCost
-          : (initialQty > 0 ? initialCost / initialQty : 0.0);
+      final unitCost = usesRecipe
+          ? recipeCost(draft, latestMaterials)
+          : existing != null
+              ? existing.unitCost
+              : (initialQty > 0 ? initialCost / initialQty : 0.0);
+      final shelfDays = (int.tryParse(shelfDaysCtrl.text) ?? 0).clamp(0, 3650);
       final id = await repo.saveRawMaterial(RawMaterial(
         id: existing?.id ?? '',
         name: name,
         unit: unit,
-        supplierName: supplierCtrl.text.trim(),
         currentStock: existing?.currentStock ?? 0,
         unitCost: unitCost,
+        supplierName: supplierCtrl.text.trim(),
         barcode: barcode,
         availableForSale: forSale,
         salePrice: forSale ? salePrice : 0,
+        recipe: usesRecipe ? draft : const [],
+        shelfLifeDays: usesRecipe ? shelfDays : 0,
         createdAt: existing?.createdAt,
       ));
-      // Primera compra del material recién creado: reutiliza el flujo de
-      // compras (suma stock y recalcula unitCost) con el ID generado.
-      if (existing == null && initialQty > 0) {
+      // Primera compra del material simple recién creado.
+      if (!usesRecipe && existing == null && initialQty > 0) {
         await repo.purchaseRawMaterial(
             RawMaterial(id: id, unit: unit), initialQty, initialCost);
       }
@@ -318,6 +468,121 @@ class RawMaterialsScreen extends ConsumerWidget {
     }
   }
 
+  /// Fabricación de un preparado: valida ingredientes, descuenta y crea lote.
+  Future<void> _producePrepared(
+      BuildContext context, WidgetRef ref, RawMaterial material) async {
+    final materials =
+        ref.read(rawMaterialsProvider).value ?? const <RawMaterial>[];
+    final batches =
+        ref.read(productionBatchesProvider).value ?? const [];
+    final unitsCtrl = TextEditingController(text: '1');
+
+    final saved = await showAppSheet<bool>(
+      context: context,
+      title: 'Fabricar: ${material.name}',
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) {
+          final units = double.tryParse(unitsCtrl.text) ?? 0;
+          final issues = recipeIssues(material.recipe, materials, units: units);
+          final now = DateTime.now();
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: unitsCtrl,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                    labelText: 'Unidades a fabricar (${material.unit})'),
+                onChanged: (_) => setState(() {}),
+              ),
+              const SizedBox(height: 12),
+              const Text('Ingredientes necesarios:',
+                  style: TextStyle(fontWeight: FontWeight.bold)),
+              for (final item in material.recipe)
+                Builder(builder: (_) {
+                  final m = materials
+                      .where((x) => x.id == item.materialId)
+                      .firstOrNull;
+                  final needed = item.quantity * units;
+                  final missing = m == null || needed > m.currentStock;
+                  return Text(
+                    '• ${m?.name ?? 'Ingrediente eliminado'}: ${needed.toStringAsFixed(2)} ${m?.unit ?? ''} '
+                    '(hay ${m?.currentStock.toStringAsFixed(2) ?? '0'})',
+                    style: TextStyle(
+                        fontSize: 12,
+                        color: missing ? Colors.red : Colors.green.shade800),
+                  );
+                }),
+              for (final issue in issues)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text('• ${issue.message}',
+                      style: const TextStyle(
+                          color: Colors.red, fontWeight: FontWeight.bold)),
+                ),
+              // Advertencia de ingredientes por vencer/vencidos.
+              for (final item in material.recipe)
+                Builder(builder: (_) {
+                  final legend = activeExpiryLegend(batches, item.materialId, now);
+                  if (legend == null) return const SizedBox.shrink();
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      '⚠ ${legend.label} de un ingrediente',
+                      style: TextStyle(
+                          fontSize: 11,
+                          color: legend.color,
+                          fontWeight: FontWeight.w600),
+                    ),
+                  );
+                }),
+              if (material.shelfLifeDays > 0)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    'Este preparado caduca en ${material.shelfLifeDays} días.',
+                    style: const TextStyle(fontSize: 11),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+      actionsBuilder: (ctx) => [
+        TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar')),
+        FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Fabricar')),
+      ],
+    );
+
+    if (saved != true || !context.mounted) return;
+    final units = double.tryParse(unitsCtrl.text) ?? 0;
+    if (units <= 0) return;
+    final issues = recipeIssues(material.recipe, materials, units: units);
+    if (issues.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('No se puede fabricar: ${issues.first.message}')));
+      return;
+    }
+    final repo = await ref.read(repositoryProvider.future);
+    try {
+      await repo.produceMaterialBatch(material, materials, units);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('Fabricado: +$units ${material.unit} de ${material.name}')));
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Error al fabricar: $e')));
+      }
+    }
+  }
+
   Future<void> _confirmDelete(
       BuildContext context, WidgetRef ref, RawMaterial m) async {
     final ok = await showAppSheet<bool>(
@@ -344,7 +609,9 @@ class RawMaterialsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final materialsAsync = ref.watch(rawMaterialsProvider);
+    final batches = ref.watch(productionBatchesProvider).value ?? const [];
     final cur = ref.watch(settingsProvider).value?.currencySymbol ?? r'$';
+    final now = DateTime.now();
 
     return Scaffold(
       appBar: AppBar(
@@ -373,7 +640,7 @@ class RawMaterialsScreen extends ConsumerWidget {
                 padding: EdgeInsets.all(24),
                 child: Text(
                     'Registra tu materia prima (camarón, limón, chile…).\n'
-                    'Luego podrás crear recetas en tus productos y calcular su costo.',
+                    'Luego podrás crear preparados y recetas para tus productos.',
                     textAlign: TextAlign.center),
               ),
             );
@@ -382,6 +649,7 @@ class RawMaterialsScreen extends ConsumerWidget {
             itemCount: materials.length,
             itemBuilder: (ctx, i) {
               final m = materials[i];
+              final legend = activeExpiryLegend(batches, m.id, now);
               return Card(
                 margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                 child: ListTile(
@@ -395,9 +663,11 @@ class RawMaterialsScreen extends ConsumerWidget {
                   title: Text(m.name),
                   subtitle: Text(
                       'Stock: ${_fmt(m.currentStock)} ${m.unit}'
+                      '${m.isPrepared ? ' • Preparado' : ''}'
                       '${m.barcode.isNotEmpty ? ' • Código ${m.barcode}' : ''}'
-                      '${m.supplierName.isNotEmpty ? ' • ${m.supplierName}' : ''}'
-                      '${m.availableForSale ? ' • En venta: $cur${m.salePrice.toStringAsFixed(2)}' : ''}'),
+                      '${m.availableForSale ? ' • En venta: $cur${m.salePrice.toStringAsFixed(2)}' : ''}'
+                      '${legend != null ? ' • ${legend.label}' : ''}',
+                      style: legend != null ? TextStyle(color: legend.color) : null),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -418,6 +688,27 @@ class RawMaterialsScreen extends ConsumerWidget {
                         tooltip: 'Registrar compra',
                         icon: const Icon(Icons.shopping_cart_outlined),
                         onPressed: () => _purchase(context, ref, m),
+                      ),
+                      PopupMenuButton<String>(
+                        tooltip: 'Acciones',
+                        icon: const Icon(Icons.more_vert, size: 20),
+                        onSelected: (v) {
+                          if (v == 'produce') {
+                            _producePrepared(context, ref, m);
+                          } else if (v == 'batches') {
+                            showBatchesSheet(context, ref,
+                                targetType: 'material',
+                                targetId: m.id,
+                                title: 'Lotes: ${m.name}');
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          if (m.isPrepared)
+                            const PopupMenuItem(
+                                value: 'produce', child: Text('Fabricar')),
+                          const PopupMenuItem(
+                              value: 'batches', child: Text('Lotes y caducidad')),
+                        ],
                       ),
                     ],
                   ),
