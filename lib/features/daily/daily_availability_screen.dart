@@ -1,4 +1,3 @@
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -47,6 +46,16 @@ class _DailyAvailabilityScreenState
 
   static String _fmt(double v) =>
       v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(2);
+
+  /// Fecha en español sin depender de locales no inicializados de intl.
+  static String _formatDay(DateTime d) {
+    const weekdays = ['lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom'];
+    const months = [
+      'ene', 'feb', 'mar', 'abr', 'may', 'jun',
+      'jul', 'ago', 'sep', 'oct', 'nov', 'dic',
+    ];
+    return '${weekdays[d.weekday - 1]} ${d.day} ${months[d.month - 1]} ${d.year}';
+  }
 
   @override
   void dispose() {
@@ -199,7 +208,7 @@ class _DailyAvailabilityScreenState
         ref.watch(rawMaterialsProvider).value ?? const <RawMaterial>[];
     _ensureDrafts(entries, products, materials);
     final checkedCount = _drafts.values.where((d) => d.checked).length;
-    final fmt = DateFormat('EEEE dd/MM/yyyy');
+    final dayLabel = _formatDay(_date);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Disponibilidad del día')),
@@ -212,7 +221,7 @@ class _DailyAvailabilityScreenState
                 Expanded(
                   child: OutlinedButton.icon(
                     icon: const Icon(Icons.calendar_today, size: 18),
-                    label: Text(fmt.format(_date),
+                    label: Text(dayLabel,
                         style: const TextStyle(fontWeight: FontWeight.w600)),
                     onPressed: () async {
                       final picked = await showDatePicker(
@@ -239,10 +248,14 @@ class _DailyAvailabilityScreenState
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(
               children: [
-                Text('$checkedCount disponibles para $fmt.format(_date)',
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w600, fontSize: 13)),
-                const Spacer(),
+                Expanded(
+                  child: Text('$checkedCount disponibles para $dayLabel',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w600, fontSize: 13)),
+                ),
+                const SizedBox(width: 8),
                 TextButton(
                   onPressed: () => setState(() {
                     for (final d in _drafts.values) {
