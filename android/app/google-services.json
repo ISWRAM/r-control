@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "338645160775",
+    "project_id": "inpos-628e9",
+    "storage_bucket": "inpos-628e9.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:338645160775:android:63d0094c5dd55b827db262",
+        "android_client_info": {
+          "package_name": "com.aistudio.invenstock.kzqp"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "338645160775-6pfm2kop46mnirdd6u4ecgtqjmepj3bv.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCaQvGiSK-bSp7cWuE7fkkJiCAj_q3eU6M"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "338645160775-6pfm2kop46mnirdd6u4ecgtqjmepj3bv.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
