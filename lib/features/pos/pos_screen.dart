@@ -192,10 +192,15 @@ class _PosScreenState extends ConsumerState<PosScreen> {
         builder: (ctx, setState) {
           final paid = double.tryParse(paidCtrl.text) ?? 0;
           final change = (paid - total).clamp(0.0, double.infinity);
+          // Comparación en centavos: 187.92 vs 187.92000000000002 por punto
+          // flotante deshabilitaba el cobro con el monto exacto.
+          final paidCents = (paid * 100).round();
+          final totalCents = (total * 100).round();
+          final paidEnough = paidCents >= totalCents;
           final cardValid = RegExp(r'^\d{4}$').hasMatch(cardCtrl.text.trim());
           final folioValid = folioCtrl.text.trim().isNotEmpty;
           final canConfirm =
-              (method == 'EFECTIVO' ? paid >= total : true) &&
+              (method == 'EFECTIVO' ? paidEnough : true) &&
                   (method != 'TARJETA' || cardValid) &&
                   (method != 'TRANSFERENCIA' || folioValid) &&
                   (!isInvoice || taxIdCtrl.text.trim().isNotEmpty);
@@ -326,12 +331,12 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        paid >= total
+                        paidEnough
                             ? 'Cambio: $cur${change.toStringAsFixed(2)}'
                             : 'Falta: $cur${(total - paid).toStringAsFixed(2)}',
                         style: TextStyle(
                             fontWeight: FontWeight.bold,
-                            color: paid >= total ? Colors.green : Colors.red),
+                            color: paidEnough ? Colors.green : Colors.red),
                       ),
                     ] else ...[
                       Text('Total a cobrar: $cur${total.toStringAsFixed(2)}'),
